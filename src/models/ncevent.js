@@ -9,7 +9,7 @@ const ncEventSchema = new mongoose.Schema(
 		imageUrl: { type: String },
 		type: {
 			type: String,
-			enum: ['Singleplayer', 'TruckersMP', 'all'],
+			enum: ['Singleplayer', 'TruckersMP', 'HaulMP', 'all'],
 			default: 'all',
 		},
 		gameId: { type: String, enum: ['1', '2', 'all'], default: 'all' },

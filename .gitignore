@@ -10,3 +10,5 @@ src\config.js
 .prettierrc
 .token
 .vs
+
+samples/

@@ -150,9 +150,19 @@ module.exports = new ApplicationCommand({
 			// =========================
 			// PENALTY
 			// =========================
-			const vehiclePenalty = calcVehiclePenalty(job.vehicle_damage ?? 0);
-			const trailerPenalty = calcTrailerPenalty(job.trailers_damage ?? 0);
-			const cargoPenalty = calcCargoPenalty(job.cargo_damage ?? 0);
+			const isMultiplayer =
+				job.game_mode?.toLowerCase() === 'truckersmp' ||
+				job.game_mode?.toLowerCase() === 'haulmp';
+
+			const vehiclePenalty = isMultiplayer
+				? calcVehicleTmpPenalty(job.vehicle_damage ?? 0, 21)
+				: calcVehiclePenalty(job.vehicle_damage ?? 0);
+			const trailerPenalty = isMultiplayer
+				? calcTrailerTmpPenalty(job.trailers_damage ?? 0, 15)
+				: calcTrailerPenalty(job.trailers_damage ?? 0);
+			const cargoPenalty = isMultiplayer
+				? calcCargoTmpPenalty(job.cargo_damage ?? 0, 11)
+				: calcCargoPenalty(job.cargo_damage ?? 0);
 			const distancePenalty = calcDistancePenalty(km);
 			const speedPenalty = calcSpeedPenalty(job.stats_type);
 
@@ -242,6 +252,12 @@ module.exports = new ApplicationCommand({
 				fields.push({
 					name: '🌐 TruckersMP Bonus',
 					value: `+${nc.truckersmp} N¢`,
+					inline: true,
+				});
+			if (nc.haulmp > 0)
+				fields.push({
+					name: '🚛 HaulMP Bonus',
+					value: `+${nc.haulmp} N¢`,
 					inline: true,
 				});
 
@@ -343,6 +359,18 @@ function calcCargoPenalty(dmg) {
 	if (dmg < 6) return 0;
 	return 1 + Math.floor((dmg - 5) / 5);
 }
+function calcVehicleTmpPenalty(dmg, step) {
+	if (dmg < step) return 0;
+	return Math.floor(dmg / step);
+}
+function calcTrailerTmpPenalty(dmg, step) {
+	if (dmg < step) return 0;
+	return Math.floor(dmg / step);
+}
+function calcCargoTmpPenalty(dmg, step) {
+	if (dmg < step) return 0;
+	return Math.floor(dmg / step);
+}
 function calcDistancePenalty(distance) {
 	if (distance < 151) return 1;
 	return 0;
@@ -362,6 +390,7 @@ function formatGameMode(mode) {
 	const map = {
 		sp: '🎮 Single Player',
 		truckersmp: '🌐 TruckersMP',
+		haulmp: '🚛 HaulMP',
 	};
-	return map[mode] || `❓ ${mode || 'Unknown'}`;
+	return map[mode?.toLowerCase()] || `❓ ${mode || 'Unknown'}`;
 }

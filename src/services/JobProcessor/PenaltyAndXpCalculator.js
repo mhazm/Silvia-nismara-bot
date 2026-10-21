@@ -82,11 +82,11 @@ async function calculatePenaltyAndXp(context, client) {
 	const cargo = job.cargo_damage ?? 0;
 	const jobType = job.stats_type ?? 0;
 
-	const gameMode = driverJob.gameMode || 'sp';
+	const gameMode = (driverJob.gameMode || 'sp').toLowerCase();
 	context.penalty.distance = calcDistancePenalty(distance);
 	context.penalty.speed = calcSpeedPenalty(jobType);
 
-	if (gameMode === 'truckersmp') {
+	if (gameMode === 'truckersmp' || gameMode === 'haulmp') {
 		context.penalty.vehicle = calcVehicleTmpPenalty(vehicle, 21);
 		context.penalty.trailer = calcTrailerTmpPenalty(trailer, 15);
 		context.penalty.cargo = calcCargoTmpPenalty(cargo, 11);

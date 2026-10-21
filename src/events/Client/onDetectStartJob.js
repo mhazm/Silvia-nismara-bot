@@ -200,7 +200,7 @@ module.exports = new Event({
 				truckyId,
 				gameId: gameId,
 				game: gameName,
-				gameMode: job.game_mode || 'sp',
+				gameMode: (job.game_mode || 'sp').toLowerCase(),
 				marketType: marketType,
 				sourceCity: job.source_city_name,
 				destinationCity: job.destination_city_name,

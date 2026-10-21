@@ -437,6 +437,7 @@ async function buildJobInvoice(
 		if (reward.event > 0) earningItems++;
 		if (reward.userBoost > 0) earningItems++;
 		if (reward.truckersmp > 0) earningItems++;
+		if (reward.haulmp > 0) earningItems++;
 		if (reward.nismaraplus > 0) earningItems++;
 		if (reward.booster > 0) earningItems++;
 		if (discount && discount.insurance > 0) earningItems++;
@@ -516,6 +517,14 @@ async function buildJobInvoice(
 		if (reward.truckersmp > 0) {
 			doc.text(`TruckersMP Driver`, 55, incY);
 			doc.text(`${reward.truckersmp} N¢`, 225, incY, {
+				width: 55,
+				align: 'right',
+			});
+			incY += 15;
+		}
+		if (reward.haulmp > 0) {
+			doc.text(`HaulMP Driver`, 55, incY);
+			doc.text(`${reward.haulmp} N¢`, 225, incY, {
 				width: 55,
 				align: 'right',
 			});

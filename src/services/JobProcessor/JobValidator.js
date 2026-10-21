@@ -12,7 +12,7 @@ function mapGame(game) {
 /**
  * Validates the Discord message, fetches Trucky API data, checks the driver,
  * and acquires the distributed lock for the job.
- * 
+ *
  * @returns {Object|null} context object if successful, null if aborted
  */
 async function validateAndFetchJob(client, message) {
@@ -40,18 +40,16 @@ async function validateAndFetchJob(client, message) {
 	console.log(`🔍 Detect Guild ID: ${guildId}`);
 	console.log(`🚛 Detected job completed: ${jobId}`);
 
-	const res = await fetch(
-		`https://e.truckyapp.com/api/v1/job/${jobId}`,
-		{
-			headers: {
-				'x-access-token': process.env.TRUCKY_API_KEY,
-				Accept: 'application/json',
-				'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36',
-				Referer: 'https://nismara.web.id/',
-				Origin: 'https://nismara.web.id',
-			},
+	const res = await fetch(`https://e.truckyapp.com/api/v1/job/${jobId}`, {
+		headers: {
+			'x-access-token': process.env.TRUCKY_API_KEY,
+			Accept: 'application/json',
+			'User-Agent':
+				'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36',
+			Referer: 'https://nismara.web.id/',
+			Origin: 'https://nismara.web.id',
 		},
-	);
+	});
 
 	if (!res.ok) {
 		console.log('❌ Job ID tidak valid di API');
@@ -75,7 +73,9 @@ async function validateAndFetchJob(client, message) {
 	);
 
 	if (!manajerLogChannel) {
-		console.log('❌ Channel log manajer tidak ditemukan atau belum diatur.');
+		console.log(
+			'❌ Channel log manajer tidak ditemukan atau belum diatur.',
+		);
 	}
 
 	const managerRoles = settings.roles?.manager || [];
@@ -117,7 +117,9 @@ async function validateAndFetchJob(client, message) {
 	}
 
 	if (driverJob.jobStatus !== 'ONGOING') {
-		console.log(`[JOB COMPLETED IGNORED] Job ${jobId} status is ${driverJob.jobStatus}`);
+		console.log(
+			`[JOB COMPLETED IGNORED] Job ${jobId} status is ${driverJob.jobStatus}`,
+		);
 		return null;
 	}
 
@@ -179,17 +181,48 @@ async function validateAndFetchJob(client, message) {
 		userData,
 		driverJob,
 		lockId,
-        roleMentions,
-        manajerLogChannel,
+		roleMentions,
+		manajerLogChannel,
 		// Initialize structures
 		cost: { rent: 0, service: 0, fuel: 0, fines: 0, total: 0 },
-		reward: { base: 0, special: 0, hardcore: 0, event: 0, userBoost: 0, booster: 0, nismaraplus: 0, truckersmp: 0, total: 0 },
+		reward: {
+			base: 0,
+			special: 0,
+			hardcore: 0,
+			event: 0,
+			userBoost: 0,
+			booster: 0,
+			nismaraplus: 0,
+			truckersmp: 0,
+			haulmp: 0,
+			total: 0,
+		},
 		discount: { nismaraplus: 0, insurance: 0, total: 0 },
-		xp: { base: 0, special: 0, hardcore: 0, event: 0, booster: 0, nismaraplus: 0, total: 0 },
-		penalty: { vehicle: 0, trailer: 0, cargo: 0, speed: 0, distance: 0, total: 0 },
+		xp: {
+			base: 0,
+			special: 0,
+			hardcore: 0,
+			event: 0,
+			booster: 0,
+			nismaraplus: 0,
+			total: 0,
+		},
+		penalty: {
+			vehicle: 0,
+			trailer: 0,
+			cargo: 0,
+			speed: 0,
+			distance: 0,
+			total: 0,
+		},
 		finesEvents: [],
 		vehicleStatus: 'Rental',
-		fleetDataObj: { fleet_id: null, fleet_number: null, fleet_name: null, in_game_id: null },
+		fleetDataObj: {
+			fleet_id: null,
+			fleet_number: null,
+			fleet_name: null,
+			in_game_id: null,
+		},
 		rentPricePerKm: 0,
 		marketFuelPricePerL: 0,
 		isFleetMaintenancePenalty: false,

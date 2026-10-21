@@ -26,7 +26,7 @@ const mongoose = require('mongoose');
  * @property {string} questId
  * @property {string} title
  * @property {string} description
- * @property {"TOTAL_JOBS" | "LONG_HAUL" | "TRUCKERSMP_JOB" | "HEAVY_CARGO" | "PERFECT_DELIVERY"} type
+ * @property {"TOTAL_JOBS" | "LONG_HAUL" | "TRUCKERSMP_JOB" | "HAULMP_JOB" | "HEAVY_CARGO" | "PERFECT_DELIVERY"} type
  * @property {number} target
  * @property {number} [minDistanceKm]
  * @property {number} [minCargoMass]
@@ -49,7 +49,15 @@ const rewardItemSchema = new mongoose.Schema(
 	{
 		type: {
 			type: String,
-			enum: ['NC', 'FUEL', 'SAFEBOX_TICKET', 'VOUCHER', 'NPLUS_TRIAL', 'MOD_LIVERY', 'CUSTOM'],
+			enum: [
+				'NC',
+				'FUEL',
+				'SAFEBOX_TICKET',
+				'VOUCHER',
+				'NPLUS_TRIAL',
+				'MOD_LIVERY',
+				'CUSTOM',
+			],
 			required: true,
 		},
 		title: { type: String, required: true },
@@ -81,7 +89,14 @@ const questConfigSchema = new mongoose.Schema(
 		description: { type: String, default: '' },
 		type: {
 			type: String,
-			enum: ['TOTAL_JOBS', 'LONG_HAUL', 'TRUCKERSMP_JOB', 'HEAVY_CARGO', 'PERFECT_DELIVERY'],
+			enum: [
+				'TOTAL_JOBS',
+				'LONG_HAUL',
+				'TRUCKERSMP_JOB',
+				'HAULMP_JOB',
+				'HEAVY_CARGO',
+				'PERFECT_DELIVERY',
+			],
 			required: true,
 		},
 		target: { type: Number, required: true, default: 1 },
@@ -117,7 +132,14 @@ const giveawaySchema = new mongoose.Schema(
 		drawDate: { type: Date, default: null },
 		status: {
 			type: String,
-			enum: ['draft', 'scheduled', 'ongoing', 'drawing', 'completed', 'cancelled'],
+			enum: [
+				'draft',
+				'scheduled',
+				'ongoing',
+				'drawing',
+				'completed',
+				'cancelled',
+			],
 			default: 'draft',
 			index: true,
 		},

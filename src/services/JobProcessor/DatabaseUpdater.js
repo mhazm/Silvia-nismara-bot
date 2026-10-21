@@ -120,6 +120,16 @@ async function updateDatabase(context, client) {
 			reason: `TruckersMP bonus - Job #${jobId}`,
 		});
 	}
+	if (reward.haulmp > 0) {
+		historyRecords.push({
+			guildId,
+			userId: discordId,
+			amount: reward.haulmp,
+			managerId: client.user.id,
+			type: 'earn',
+			reason: `HaulMP bonus - Job #${jobId}`,
+		});
+	}
 	if (cost.rent > 0) {
 		historyRecords.push({
 			guildId,

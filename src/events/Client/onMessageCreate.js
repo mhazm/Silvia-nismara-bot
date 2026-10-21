@@ -254,6 +254,10 @@ module.exports = new Event({
 				rewardLines.push(
 					`• TruckersMP Bonus: \`+${reward.truckersmp.toLocaleString('id-ID')} N¢\``,
 				);
+			if (reward.haulmp > 0)
+				rewardLines.push(
+					`• HaulMP Bonus: \`+${reward.haulmp.toLocaleString('id-ID')} N¢\``,
+				);
 			if (reward.taxAmount > 0) {
 				const taxPercent = (reward.taxRate * 100).toFixed(0);
 				rewardLines.push(
@@ -313,10 +317,13 @@ module.exports = new Event({
 			// 3. Rincian Pelanggaran (Penalties)
 			if (penalty.total > 0) {
 				const penaltyLines = [];
-				const ruleSet =
-					context.driverJob?.gameMode === 'truckersmp'
-						? 'TruckersMP Damage Rule'
-						: 'Standard Damage Rule';
+				const currentMode = context.driverJob?.gameMode?.toLowerCase();
+				let ruleSet = 'Standard Damage Rule';
+				if (currentMode === 'truckersmp') {
+					ruleSet = 'TruckersMP Damage Rule';
+				} else if (currentMode === 'haulmp') {
+					ruleSet = 'HaulMP Damage Rule';
+				}
 				penaltyLines.push(`• Rule Set: *${ruleSet}*`);
 				if (penalty.vehicle > 0)
 					penaltyLines.push(
@@ -338,7 +345,9 @@ module.exports = new Event({
 					penaltyLines.push(
 						`• Speed Penalty: ${formatStatsType(job.stats_type)} → **${penalty.speed}** pts`,
 					);
-				penaltyLines.push(`**Total Penalty:** **${penalty.total} points**`);
+				penaltyLines.push(
+					`**Total Penalty:** **${penalty.total} points**`,
+				);
 
 				fields.push({
 					name: '⚖️ Penalty Breakdown',

@@ -44,8 +44,9 @@ async function calculateExpenses(context, client) {
 	const now = new Date();
 
 	// 1. SERVICE COST (Damage)
-	const isTruckersMP = job.game_mode?.toLowerCase() === 'truckersmp';
-	const dmgDivisor = isTruckersMP ? 10 : 2;
+	const mode = job.game_mode?.toLowerCase();
+	const isMultiplayer = mode === 'truckersmp' || mode === 'haulmp';
+	const dmgDivisor = isMultiplayer ? 10 : 2;
 
 	const serviceDetails = job.damage_cost_details
 		? JSON.parse(job.damage_cost_details)

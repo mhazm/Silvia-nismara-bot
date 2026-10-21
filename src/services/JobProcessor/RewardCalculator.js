@@ -138,14 +138,16 @@ async function calculateRewards(context, client, message) {
 			isEligible = false;
 		}
 
-		// Check Type (Singleplayer vs TruckersMP)
+		// Check Type (Singleplayer vs TruckersMP vs HaulMP)
 		if (isEligible && activeEvent.type !== 'all') {
-			const gameMode = driverJob.gameMode || 'sp';
+			const gameMode = (driverJob.gameMode || 'sp').toLowerCase();
 
 			if (
 				activeEvent.type === 'TruckersMP' &&
 				gameMode !== 'truckersmp'
 			) {
+				isEligible = false;
+			} else if (activeEvent.type === 'HaulMP' && gameMode !== 'haulmp') {
 				isEligible = false;
 			} else if (
 				activeEvent.type === 'Singleplayer' &&
@@ -278,6 +280,29 @@ async function calculateRewards(context, client, message) {
 		);
 	}
 
+	// 8b. BONUS HAULMP PLAYERS (Proteksi: Hanya jika isHaulmpDriver terverifikasi)
+	context.reward.haulmp = 0;
+	if (
+		userData &&
+		userData.isHaulmpDriver &&
+		job.game_mode?.toLowerCase() === 'haulmp'
+	) {
+		const vehicleDmg = job.vehicle_damage ?? 0;
+		const trailerDmg = job.trailers_damage ?? 0;
+		const cargoDmg = job.cargo_damage ?? 0;
+
+		let bonusMultiplier = 0.5; // Default 50%
+		if (vehicleDmg < 11 && trailerDmg < 8 && cargoDmg < 6) {
+			bonusMultiplier = 1.0; // 100%
+		}
+
+		context.reward.haulmp = Math.round(rewardJob * bonusMultiplier);
+		context.isDriverHaulmp = true;
+		console.log(
+			`🚛 HaulMP Bonus Detected (${bonusMultiplier * 100}%) → +${context.reward.haulmp} NC`,
+		);
+	}
+
 	// 9. TOTAL NC CALCULATION & TAXES
 	const subTotal = Math.round(
 		context.reward.base +
@@ -285,7 +310,8 @@ async function calculateRewards(context, client, message) {
 			context.reward.hardcore +
 			context.reward.event +
 			(context.reward.userBoost || 0) +
-			context.reward.truckersmp,
+			context.reward.truckersmp +
+			(context.reward.haulmp || 0),
 	);
 
 	let taxRate = 0.05;
@@ -299,9 +325,7 @@ async function calculateRewards(context, client, message) {
 	const afterTax = subTotal - context.reward.taxAmount;
 
 	context.reward.total = Math.round(
-		afterTax +
-			context.reward.booster +
-			context.reward.nismaraplus,
+		afterTax + context.reward.booster + context.reward.nismaraplus,
 	);
 
 	if (context.isFleetMaintenancePenalty) {
@@ -326,6 +350,7 @@ async function calculateRewards(context, client, message) {
 	console.log(`Event    : ${context.reward.event}`);
 	console.log(`User Boost : ${context.reward.userBoost}`);
 	console.log(`TruckersMP  : ${context.reward.truckersmp}`);
+	console.log(`HaulMP      : ${context.reward.haulmp}`);
 	console.log(`Booster  : ${context.reward.booster}`);
 	console.log(`Nismara Plus  : ${context.reward.nismaraplus}`);
 	console.log(`TOTAL EARNED : ${context.reward.total}`);
