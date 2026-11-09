@@ -18,6 +18,10 @@ const usersSchema = new mongoose.Schema({
 	isTmpDriver: { type: Boolean, default: false },
 	haulmpId: { type: String, required: false },
 	isHaulmpDriver: { type: Boolean, default: false },
+	trackerToken: { type: String, required: false },
+	trackerLastSync: { type: Date, default: null },
+	trackerVersion: { type: String, default: null },
+	test_participation: { type: Boolean, default: false },
 
 	insurance: {
 		status: { type: Boolean, default: false },
