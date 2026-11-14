@@ -1,5 +1,6 @@
 const PDFDocument = require('pdfkit');
 const path = require('path');
+const { isCoachJob, calcTotalPassengers } = require('./coachHelper');
 
 // 🔴 PERHATIKAN: Ada tambahan parameter ke-8 yaitu `penaltyDetails`
 async function buildJobInvoice(
@@ -328,10 +329,14 @@ async function buildJobInvoice(
 		const gridY2 = startY + 60;
 		const gridY3 = startY + 95;
 
+		const isCoach = isCoachJob(job);
+		const totalPax = calcTotalPassengers(job.stops);
+		const stopsCount = Array.isArray(job.stops) ? job.stops.length : 0;
+
 		doc.fillColor(textGray)
 			.font('GoogleSans-Bold')
 			.fontSize(7)
-			.text('CARGO NAME', 55, gridY1);
+			.text(isCoach ? 'SERVICE / CARGO' : 'CARGO NAME', 55, gridY1);
 		doc.fillColor(textBlack)
 			.font('GoogleSans-Bold')
 			.fontSize(10)
@@ -339,11 +344,17 @@ async function buildJobInvoice(
 		doc.fillColor(textBlack)
 			.font('GoogleSans')
 			.fontSize(7)
-			.text('WEIGHT', 226, gridY1);
+			.text(isCoach ? 'PASSENGERS / STOPS' : 'WEIGHT', 226, gridY1);
 		doc.fillColor(textBlack)
 			.font('GoogleSans')
 			.fontSize(10)
-			.text(`${job.cargo_mass_t || 0} Tons`, 226, gridY1 + 12);
+			.text(
+				isCoach
+					? `${totalPax} Pax (${stopsCount} Stops)`
+					: `${job.cargo_mass_t || 0} Tons`,
+				226,
+				gridY1 + 12,
+			);
 		doc.fillColor(textGray)
 			.font('GoogleSans-Bold')
 			.fontSize(7)

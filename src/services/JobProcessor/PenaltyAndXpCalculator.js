@@ -37,7 +37,16 @@ function calcDistancePenalty(distance) {
 }
 
 function calcSpeedPenalty(type) {
-	if (type === 'race_miles') return 2;
+	if (!type || typeof type !== 'string') return 0;
+	const normalized = type.toLowerCase();
+	if (
+		normalized === 'race_miles' ||
+		normalized === 'coaches_race_miles' ||
+		normalized === 'road_trip_race_miles' ||
+		normalized.endsWith('_race_miles')
+	) {
+		return 2;
+	}
 	return 0;
 }
 

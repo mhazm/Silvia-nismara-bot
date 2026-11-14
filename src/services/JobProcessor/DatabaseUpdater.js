@@ -3,6 +3,11 @@ const CurrencyHistory = require('../../models/currencyHistory');
 const jobHistory = require('../../models/jobHistory');
 const Contract = require('../../models/contract');
 const Users = require('../../models/Users');
+const {
+	isCoachJob,
+	mapJobStops,
+	calcTotalPassengers,
+} = require('../../utils/coachHelper');
 
 /**
  * Updates all database records after a job is completed (Currency, JobHistory, Contracts, Users XP).
@@ -196,10 +201,17 @@ async function updateDatabase(context, client) {
 	}
 
 	// 3. JOB HISTORY UPDATE
+	const isCoach = isCoachJob(job);
+	const mappedStops = mapJobStops(job.stops);
+	const totalPassengers = calcTotalPassengers(mappedStops);
+
 	const result = await jobHistory.updateOne(
 		{ guildId, jobId: String(jobId), gameId: gameId },
 		{
 			$set: {
+				jobCategory: isCoach ? 'coach' : 'truck',
+				stops: mappedStops,
+				totalPassengers: totalPassengers,
 				statsType: context.formatStatsType(job.stats_type),
 				jobStatus: 'COMPLETED',
 				distanceKm: job.driven_distance_km ?? 0,

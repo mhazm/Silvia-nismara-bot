@@ -2,6 +2,7 @@ const Cargo = require('../../models/cargo');
 const jobHistory = require('../../models/jobHistory');
 const SpecialContractHistory = require('../../models/specialContractHistory');
 const NCEvent = require('../../models/ncevent');
+const { isCoachJob, getCoachCargoKey } = require('../../utils/coachHelper');
 
 /**
  * Calculates all rewards (NC) for the completed job.
@@ -20,16 +21,20 @@ async function calculateRewards(context, client, message) {
 	} = context;
 	const km = Number(job.driven_distance_km || 0);
 	const now = new Date();
+	const isCoach = isCoachJob(job);
+	const cargoLookupId = isCoach ? getCoachCargoKey(job) : job.cargo_id;
 
 	const cargoData = await Cargo.findOne({
-		in_game_id: job.cargo_id,
+		in_game_id: cargoLookupId,
 		game_id: job.game_id,
-	});
+	})
+		.select('name price_per_km price_per_km_with_market_change')
+		.lean();
 
 	const cargoPrice =
 		driverJob.lockedCargoPrice ||
 		cargoData?.price_per_km_with_market_change ||
-		1;
+		(isCoach ? 2.0 : 1);
 	const cargoRevenue = Math.round(km * cargoPrice);
 
 	console.log(

@@ -52,20 +52,40 @@ module.exports = new ApplicationCommand({
 				'❌ Kamu tidak sedang menjalankan pekerjaan.',
 			);
 
+		const isCoach = active.jobCategory === 'coach';
+		const cargoLabel = isCoach
+			? `${active.cargoName || 'Passengers'}${active.totalPassengers > 0 ? ` (${active.totalPassengers} Pax)` : ''}`
+			: `${active.cargoName} (${active.cargoMass} t)`;
+
 		const embed = new EmbedBuilder()
-			.setTitle('🚧 Pekerjaan Aktif')
+			.setTitle(isCoach ? '🚌 Pekerjaan Bus Aktif' : '🚧 Pekerjaan Aktif')
 			.setColor('Yellow')
 			.addFields(
 				{ name: 'Game', value: `${active.game} (${active.gameMode})` },
-				{ name: 'Perusahaan', value: active.sourceCompany },
+				{
+					name: isCoach ? 'Terminal' : 'Perusahaan',
+					value: active.sourceCompany || '-',
+				},
 				{
 					name: 'Rute',
 					value: `${active.sourceCity} → ${active.destinationCity}`,
 				},
-				{ name: 'Market', value: active.marketType },
-				{ name: 'Kargo', value: `${active.cargoName} (${active.cargoMass} t)`, inline: true },
-				{ name: 'Jarak', value: `${active.plannedDistanceKm} km`, inline: true },
-				{ name: 'Dimulai Pada', value: `<t:${Math.floor(active.startedAt.getTime() / 1000)}:F>`, inline: true },
+				{ name: 'Market', value: active.marketType || '-' },
+				{
+					name: isCoach ? 'Penumpang' : 'Kargo',
+					value: cargoLabel,
+					inline: true,
+				},
+				{
+					name: 'Jarak',
+					value: `${active.plannedDistanceKm} km`,
+					inline: true,
+				},
+				{
+					name: 'Dimulai Pada',
+					value: `<t:${Math.floor(active.startedAt.getTime() / 1000)}:F>`,
+					inline: true,
+				},
 			)
 			.setFooter({ text: `Job ID: ${active.jobId}` })
 			.setTimestamp();

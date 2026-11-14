@@ -4,70 +4,59 @@ const CargoMarketHistory = require('../models/cargoMarketHistory');
 
 module.exports = async function cargoMarketEvaluator(client) {
 	cron.schedule(
-		'0 */6 * * *',
+		'0 */2 * * *',
 		async () => {
 			console.log(
-				'🔄 [CRON] Memulai evaluasi Cargo Market (setiap 6 jam)...',
+				'🔄 [CRON] Memulai evaluasi Cargo & Coach Market (setiap 2 jam)...',
 			);
+			const startTime = Date.now();
 
 			try {
-				const threeDaysAgo = new Date();
-				threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
+				// Optimasi MongoDB Atlas: Gunakan projection (.select) & .lean() agar hemat bandwidth dan RAM
+				const cargoes = await Cargo.find({
+					in_game_id: { $ne: 'Passengers' },
+				})
+					.select(
+						'_id in_game_id market_demand price_per_km price_per_km_with_market_change',
+					)
+					.lean();
 
-				// Hapus history yang lebih lama dari 3 hari
-				const deletedHistory = await CargoMarketHistory.deleteMany({
-					createdAt: { $lt: threeDaysAgo },
-				});
+				if (!cargoes.length) return;
 
-				if (deletedHistory.deletedCount > 0) {
-					console.log(
-						`🧹 [CRON] Berhasil menghapus ${deletedHistory.deletedCount} data CargoMarketHistory usang (>3 hari).`,
-					);
-				}
-
-				const cargoes = await Cargo.find({});
+				const now = new Date();
+				const bulkUpdateOps = [];
+				const historyDocs = [];
 
 				for (const cargo of cargoes) {
-					let oldDemand = cargo.market_demand || 0;
-					let currentDemand = oldDemand;
-					let jobCount = cargo.job_count || 0;
-					let basePrice = cargo.price_per_km || 0;
-					let oldPrice =
-						cargo.price_per_km_with_market_change || basePrice;
+					const oldDemand = Number(cargo.market_demand || 0);
+					const basePrice = Number(cargo.price_per_km || 1.5);
+					const oldPrice = Number(
+						cargo.price_per_km_with_market_change || basePrice,
+					);
 
-					// --- LOGIKA BARU: Natural Decay & Random Growth ---
-					// 1. Random base growth antara 2.0 hingga 6.0 (acak per kargo)
-					let growth = Math.random() * (6 - 2) + 2;
+					// --- LOGIKA FLUKTUASI BEBAS (FUEL MARKET STYLE) ---
+					// 1. Volatilitas acak antara -10.0% hingga +10.0% per 2 jam
+					const maxChange = 10;
+					let change = Math.random() * (maxChange * 2) - maxChange;
 
-					// 2. Penalty berdasarkan job count (-0.5 per job)
-					let jobPenalty = jobCount * 0.5;
-
-					let netChange = growth - jobPenalty;
-
-					// 3. Mean Reversion (Subsidi/Pajak alami agar ekonomi seimbang)
-					if (currentDemand < -30) {
-						// Jika harga sangat hancur, bantu naik drastis
-						netChange += 4;
-					} else if (currentDemand < -15) {
-						// Jika mulai hancur, bantu naik perlahan
-						netChange += 2;
-					} else if (currentDemand > 85) {
-						// Pajak berat (Anti-100%) agar sangat sulit menyentuh 100% terus-menerus
-						netChange -= 4;
-					} else if (currentDemand > 50) {
-						// Pajak ringan agar pertumbuhan mulai melambat
-						netChange -= 2;
+					// 2. Soft Mean Reversion (Tarikan lembut agar tidak nyangkut di ekstrem atas/bawah)
+					if (oldDemand > 75) {
+						change -= 2.5;
+					} else if (oldDemand > 45) {
+						change -= 1.0;
+					} else if (oldDemand < -35) {
+						change += 2.5;
+					} else if (oldDemand < -15) {
+						change += 1.0;
 					}
 
-					currentDemand += netChange;
+					let currentDemand = oldDemand + change;
 
-					// Pastikan batas -50 hingga 100 tetap terjaga
+					// Jaga batas -50% hingga +100%
 					if (currentDemand > 100) currentDemand = 100;
 					if (currentDemand < -50) currentDemand = -50;
 
-					// Bulatkan ke 2 angka desimal agar data rapi di database
 					currentDemand = Math.round(currentDemand * 100) / 100;
-					// --------------------------------------------------
 
 					const newMarketPrice =
 						Math.round(
@@ -79,29 +68,58 @@ module.exports = async function cargoMarketEvaluator(client) {
 						oldDemand !== currentDemand ||
 						oldPrice !== newMarketPrice
 					) {
-						await CargoMarketHistory.create({
+						historyDocs.push({
 							cargo_id: cargo._id,
 							in_game_id: cargo.in_game_id,
 							old_market_demand: oldDemand,
 							new_market_demand: currentDemand,
 							old_price: oldPrice,
 							new_price: newMarketPrice,
+							createdAt: now,
+							updatedAt: now,
+						});
+
+						bulkUpdateOps.push({
+							updateOne: {
+								filter: { _id: cargo._id },
+								update: {
+									$set: {
+										market_demand: currentDemand,
+										price_per_km_with_market_change:
+											newMarketPrice,
+										job_count: 0,
+										updatedAt: now,
+									},
+								},
+							},
 						});
 					}
+				}
 
-					await Cargo.updateOne(
-						{ _id: cargo._id },
-						{
-							$set: {
-								market_demand: currentDemand,
-								price_per_km_with_market_change: newMarketPrice,
-								job_count: 0,
-							},
-						},
+				// Optimasi MongoDB Atlas: Kirim dalam 1x bulkWrite & 1x insertMany (bukan ribuan query berurutan)
+				// Catatan: Penghapusan histori >3 hari sudah ditangani otomatis oleh native TTL Index MongoDB
+				const dbTasks = [];
+				if (bulkUpdateOps.length > 0) {
+					dbTasks.push(
+						Cargo.bulkWrite(bulkUpdateOps, { ordered: false }),
+					);
+				}
+				if (historyDocs.length > 0) {
+					dbTasks.push(
+						CargoMarketHistory.collection.insertMany(historyDocs, {
+							ordered: false,
+						}),
 					);
 				}
 
-				console.log('✅ [CRON] Evaluasi Cargo Market selesai.');
+				if (dbTasks.length > 0) {
+					await Promise.all(dbTasks);
+				}
+
+				const elapsed = Date.now() - startTime;
+				console.log(
+					`✅ [CRON] Evaluasi Cargo & Coach Market selesai (${bulkUpdateOps.length} item diupdate dalam ${elapsed}ms).`,
+				);
 			} catch (error) {
 				console.error(
 					'❌ [CRON] Gagal mengevaluasi Cargo Market:',
@@ -115,6 +133,6 @@ module.exports = async function cargoMarketEvaluator(client) {
 	);
 
 	console.log(
-		'⏳ [CRON] Module Evaluasi Cargo Market (6 Jam) berhasil diaktifkan!',
+		'⏳ [CRON] Module Evaluasi Cargo & Coach Market (2 Jam - Bulk Optimized) berhasil diaktifkan!',
 	);
 };

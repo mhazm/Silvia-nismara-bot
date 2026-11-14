@@ -29,7 +29,38 @@ const jobHistorySchema = new mongoose.Schema(
 		game: String, // ETS2 / ATS
 		gameMode: String, // truckersmp / sp / haulmp
 		statsType: String,
-		marketType: String, // cargo market / freight market
+		marketType: String, // cargo market / freight market / Bus Company Job / Bus Tourist Job
+		jobCategory: {
+			type: String,
+			enum: ['truck', 'coach'],
+			default: 'truck',
+			index: true,
+		},
+
+		// Coaches / Bus stops & passenger info (empty array / 0 for truck jobs)
+		totalPassengers: { type: Number, default: 0 },
+		stops: {
+			type: [
+				new mongoose.Schema(
+					{
+						progressive: { type: Number, default: 0 },
+						isLastStop: { type: Boolean, default: false },
+						inGameId: { type: String, default: null },
+						name: { type: String, default: null },
+						type: { type: String, default: 'city' }, // 'city' | 'viewpoints'
+						typeName: { type: String, default: 'City' }, // 'City' | 'Viewpoints'
+						passengersIn: { type: Number, default: 0 },
+						passengersOut: { type: Number, default: 0 },
+						drivenDistanceKm: { type: Number, default: 0 },
+						plannedDistanceKm: { type: Number, default: 0 },
+						inGameTimeEnd: { type: Number, default: null },
+						realTimeEnd: { type: String, default: null },
+					},
+					{ _id: false },
+				),
+			],
+			default: [],
+		},
 
 		// Job info
 		sourceCity: String,
@@ -164,8 +195,9 @@ const jobHistorySchema = new mongoose.Schema(
 	},
 );
 
-// 🔒 Anti duplikasi
+// 🔒 Anti duplikasi & Optimasi Index MongoDB Atlas
 jobHistorySchema.index({ guildId: 1, jobId: 1 }, { unique: true });
+jobHistorySchema.index({ jobCategory: 1, jobStatus: 1, createdAt: -1 });
 
 module.exports =
 	mongoose.models.JobHistory ||

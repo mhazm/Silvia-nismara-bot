@@ -1,5 +1,6 @@
 const PDFDocument = require('pdfkit');
 const path = require('path');
+const { isCoachJob, calcTotalPassengers } = require('./coachHelper');
 
 async function buildDeliveryOrder(job, driverName, companyLogoUrl) {
 	return new Promise(async (resolve, reject) => {
@@ -238,10 +239,18 @@ async function buildDeliveryOrder(job, driverName, companyLogoUrl) {
 		// ==========================================================
 		//  5️⃣ CARGO DETAILS
 		// ==========================================================
+		const isCoach = isCoachJob(job);
+		const totalPax = calcTotalPassengers(job.stops);
+		const stopsCount = Array.isArray(job.stops) ? job.stops.length : 0;
+
 		doc.fillColor(accentColor)
 			.font('GoogleSans-Bold')
 			.fontSize(9)
-			.text('3. CARGO MANIFEST', 40, startY);
+			.text(
+				isCoach ? '3. PASSENGER & TRANSIT MANIFEST' : '3. CARGO MANIFEST',
+				40,
+				startY,
+			);
 		doc.fillColor(bgWhite)
 			.strokeColor(borderLine)
 			.rect(40, startY + 15, 515, 60)
@@ -259,7 +268,7 @@ async function buildDeliveryOrder(job, driverName, companyLogoUrl) {
 		doc.fillColor(textGray)
 			.font('GoogleSans-Bold')
 			.fontSize(7)
-			.text('CARGO DESCRIPTION', 55, startY + 25);
+			.text(isCoach ? 'SERVICE TYPE' : 'CARGO DESCRIPTION', 55, startY + 25);
 		doc.fillColor(textBlack)
 			.font('GoogleSans-Bold')
 			.fontSize(11)
@@ -268,11 +277,17 @@ async function buildDeliveryOrder(job, driverName, companyLogoUrl) {
 		doc.fillColor(textGray)
 			.font('GoogleSans-Bold')
 			.fontSize(7)
-			.text('GROSS WEIGHT', 226, startY + 25);
+			.text(isCoach ? 'STOPS / PASSENGERS' : 'GROSS WEIGHT', 226, startY + 25);
 		doc.fillColor(textBlack)
 			.font('GoogleSans')
 			.fontSize(11)
-			.text(`${job.cargo_mass_t || 0} Tons`, 226, startY + 40);
+			.text(
+				isCoach
+					? `${stopsCount} Stops${totalPax > 0 ? ` (${totalPax} Pax)` : ''}`
+					: `${job.cargo_mass_t || 0} Tons`,
+				226,
+				startY + 40,
+			);
 
 		doc.fillColor(textGray)
 			.font('GoogleSans-Bold')

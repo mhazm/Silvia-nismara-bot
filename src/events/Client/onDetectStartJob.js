@@ -10,12 +10,18 @@ const GuildSettings = require('../../models/guildsetting');
 const JobHistory = require('../../models/jobHistory');
 const Contract = require('../../models/contract');
 const Cargo = require('../../models/cargo');
-const CargoMarketHistory = require('../../models/cargoMarketHistory');
 const {
 	applyCancelPenalty,
 } = require('../../services/cancelJobPenalty.service');
 const { notifyPointResult } = require('../../services/cancelJobNotify.service');
 const { buildDeliveryOrder } = require('../../utils/generateDeliveryOrder');
+const {
+	isCoachJob,
+	getCoachCargoKey,
+	getCoachMarketDisplayName,
+	mapJobStops,
+	calcTotalPassengers,
+} = require('../../utils/coachHelper');
 
 const PENALTY_POINTS = 5;
 
@@ -192,7 +198,76 @@ module.exports = new Event({
 				return;
 			}
 
-			// Simpan ke JobHistory
+			const isCoach = isCoachJob(job);
+			const jobCategory = isCoach ? 'coach' : 'truck';
+			const mappedStops = mapJobStops(job.stops);
+			const totalPassengers = calcTotalPassengers(mappedStops);
+			const cargoLookupId = isCoach
+				? getCoachCargoKey(job)
+				: job.cargo_id;
+
+			let cargo = await Cargo.findOne({
+				in_game_id: cargoLookupId,
+				game_id: job.game_id,
+			}).lean();
+
+			if (!cargo) {
+				console.log(
+					`Cargo ${cargoLookupId} not found for game ${job.game_id}. Mendaftarkan cargo baru...`,
+				);
+				try {
+					let finalId = isCoach ? null : job.cargo_definition_id;
+					if (!finalId) {
+						const lastCargo = await Cargo.findOne()
+							.sort({ id: -1 })
+							.select('id')
+							.collation({
+								locale: 'en_US',
+								numericOrdering: true,
+							})
+							.lean();
+
+						let nextId = 6000;
+						if (lastCargo && !isNaN(parseInt(lastCargo.id))) {
+							const maxId = parseInt(lastCargo.id);
+							if (maxId >= 6000) {
+								nextId = maxId + 1;
+							}
+						}
+						finalId = String(nextId);
+					} else {
+						finalId = String(finalId);
+					}
+
+					const defaultBasePrice = isCoach ? 2.0 : 1.5;
+					const createdCargo = await Cargo.create({
+						id: finalId,
+						name: isCoach
+							? getCoachMarketDisplayName(cargoLookupId)
+							: job.cargo_name || 'Unknown Cargo',
+						in_game_id: cargoLookupId || 'unknown_cargo_id',
+						game_id: job.game_id || 1,
+						mass: isCoach ? 0 : (job.cargo_mass_t || 0) * 1000,
+						volume: job.cargo_unit_count || 1,
+						price_per_km: defaultBasePrice,
+						price_per_km_with_market_change: defaultBasePrice,
+						market_demand: 0,
+						job_count: 0,
+						enabled: !isCoach,
+						category: isCoach ? 'coach' : 'cargo',
+					});
+					cargo = createdCargo.toObject();
+				} catch (err) {
+					console.error('❌ Gagal membuat auto-cargo:', err);
+				}
+			}
+
+			const initialPrice =
+				cargo?.price_per_km_with_market_change ||
+				cargo?.price_per_km ||
+				(isCoach ? 2.0 : 1);
+
+			// Simpan ke JobHistory (sekalian menyimpan lockedCargoPrice, jobCategory, stops dalam 1x write ke Atlas)
 			await JobHistory.create({
 				guildId,
 				jobId,
@@ -202,6 +277,9 @@ module.exports = new Event({
 				game: gameName,
 				gameMode: (job.game_mode || 'sp').toLowerCase(),
 				marketType: marketType,
+				jobCategory: jobCategory,
+				totalPassengers: totalPassengers,
+				stops: mappedStops,
 				sourceCity: job.source_city_name,
 				destinationCity: job.destination_city_name,
 				sourceCompany: job.source_company_name,
@@ -221,114 +299,16 @@ module.exports = new Event({
 				cargoName: job.cargo_name,
 				cargoMass: job.cargo_mass_t ?? 0,
 				plannedDistanceKm: job.planned_distance_km,
+				lockedCargoPrice: initialPrice,
 				jobStatus: 'ONGOING',
 				status: 'ongoing',
 				startedAt: new Date(),
 			});
 
-			let cargo = await Cargo.findOne({
-				in_game_id: job.cargo_id,
-				game_id: job.game_id,
-			});
-
-			if (!cargo) {
-				console.log(
-					`Cargo ${job.cargo_id} not found for game ${job.game_id}. Mendaftarkan cargo baru...`,
-				);
-				try {
-					let finalId = job.cargo_definition_id;
-					if (!finalId) {
-						const lastCargo = await Cargo.findOne()
-							.sort({ id: -1 })
-							.collation({
-								locale: 'en_US',
-								numericOrdering: true,
-							});
-
-						let nextId = 6000;
-						if (lastCargo && !isNaN(parseInt(lastCargo.id))) {
-							const maxId = parseInt(lastCargo.id);
-							if (maxId >= 6000) {
-								nextId = maxId + 1;
-							}
-						}
-						finalId = String(nextId);
-					} else {
-						finalId = String(finalId);
-					}
-
-					cargo = await Cargo.create({
-						id: finalId,
-						name: job.cargo_name || 'Unknown Cargo',
-						in_game_id: job.cargo_id || 'unknown_cargo_id',
-						game_id: job.game_id || 1,
-						mass: (job.cargo_mass_t || 0) * 1000,
-						volume: job.cargo_unit_count,
-						price_per_km: 1.5,
-						price_per_km_with_market_change: 1.5,
-						market_demand: 0,
-						job_count: 0,
-						enabled: true,
-					});
-				} catch (err) {
-					console.error('❌ Gagal membuat auto-cargo:', err);
-				}
-			}
-
-			const initialPrice =
-				cargo?.price_per_km_with_market_change ||
-				cargo?.price_per_km ||
-				1;
-			await JobHistory.updateOne(
-				{ guildId, jobId },
-				{ $set: { lockedCargoPrice: initialPrice } },
-			);
-
-			if (cargo) {
-				const newMarketDemand = Math.max(
-					-50,
-					(cargo.market_demand || 0) - 5,
-				);
-				const newPricePerKmWithMarketChange =
-					Math.round(
-						(cargo.price_per_km +
-							cargo.price_per_km * (newMarketDemand / 100)) *
-							100,
-					) / 100;
-
-				// Tambahkan ke CargoMarketHistory untuk mencatat penurunan ini di grafik
-				if (
-					cargo.market_demand !== newMarketDemand ||
-					cargo.price_per_km_with_market_change !==
-						newPricePerKmWithMarketChange
-				) {
-					await CargoMarketHistory.create({
-						cargo_id: cargo._id,
-						in_game_id: cargo.in_game_id,
-						old_market_demand: cargo.market_demand || 0,
-						new_market_demand: newMarketDemand,
-						old_price:
-							cargo.price_per_km_with_market_change ||
-							cargo.price_per_km,
-						new_price: newPricePerKmWithMarketChange,
-					});
-				}
-
-				await Cargo.findOneAndUpdate(
-					{
-						in_game_id: job.cargo_id,
-						game_id: job.game_id,
-					},
-					{
-						$inc: {
-							job_count: 1,
-						},
-						$set: {
-							market_demand: newMarketDemand,
-							price_per_km_with_market_change:
-								newPricePerKmWithMarketChange,
-						},
-					},
+			if (cargo?._id) {
+				await Cargo.updateOne(
+					{ _id: cargo._id },
+					{ $inc: { job_count: 1 } },
 				);
 			}
 
@@ -450,45 +430,64 @@ module.exports = new Event({
 			});
 
 			// Send embed to User
+			const cargoFieldValue = isCoach
+				? `${job.cargo_name || 'Passengers'}${totalPassengers > 0 ? ` (${totalPassengers} Pax)` : ''}`
+				: `${job.cargo_name} (${job.cargo_mass_t} t)`;
+
+			const userFields = [
+				{
+					name: isCoach ? '🚏 Terminal Awal' : '🏢 Perusahaan Awal',
+					value: job.source_company_name || '-',
+					inline: true,
+				},
+				{
+					name: isCoach
+						? '🚏 Terminal Tujuan'
+						: '🏭 Perusahaan Tujuan',
+					value: job.destination_company_name || '-',
+					inline: true,
+				},
+				{
+					name: '🗺️ Rute',
+					value: `${job.source_city_name} → ${job.destination_city_name} (${job.planned_distance_km} Km)`,
+				},
+				{
+					name: isCoach ? '👥 Penumpang' : '🧾 Kargo',
+					value: cargoFieldValue,
+					inline: true,
+				},
+			];
+
+			if (isCoach && mappedStops.length > 0) {
+				userFields.push({
+					name: '🛑 Pemberhentian (Stops)',
+					value: `${mappedStops.length} Titik (${mappedStops.map((s) => s.name).join(' → ')})`,
+					inline: false,
+				});
+			}
+
+			userFields.push(
+				{
+					name: '📆 Dimulai Pada',
+					value: `<t:${actualCreatedAt}:F>`,
+				},
+				{
+					name: '🌐 World',
+					value: mapGame(gameId),
+				},
+			);
+
 			const embedUser = new EmbedBuilder()
 				.setTitle(
-					`🚛 ${isSpecialContract ? 'Special Contract' : 'Regular'} Job Started! - Job #${jobId}`,
+					`${isCoach ? '🚌' : '🚛'} ${isSpecialContract ? 'Special Contract' : isCoach ? marketType : 'Regular'} Job Started! - Job #${jobId}`,
 				)
 				.setColor('Green')
 				.setDescription(
-					`Kami mencatat bahwa Anda telah memulai job ${isSpecialContract ? 'kontrak spesial' : 'reguler'}.\n` +
+					`Kami mencatat bahwa Anda telah memulai job ${isSpecialContract ? 'kontrak spesial' : isCoach ? `bus (${marketType})` : 'reguler'}.\n` +
 						`Pastikan untuk menyelesaikan job ini untuk mendapatkan reward dan menjaga reputasi Anda!` +
 						`\n\n**Detail Job:**`,
 				)
-				.addFields(
-					{
-						name: '🏢 Perusahaan Awal',
-						value: job.source_company_name,
-						inline: true,
-					},
-					{
-						name: '🏭 Perusahaan Tujuan',
-						value: job.destination_company_name,
-						inline: true,
-					},
-					{
-						name: '🗺️ Rute',
-						value: `${job.source_city_name} → ${job.destination_city_name} (${job.planned_distance_km} Km)`,
-					},
-					{
-						name: '🧾 Kargo',
-						value: `${job.cargo_name} (${job.cargo_mass_t} t)`,
-						inline: true,
-					},
-					{
-						name: '📆 Dimulai Pada',
-						value: `<t:${actualCreatedAt}:F>`,
-					},
-					{
-						name: '🌐 World',
-						value: mapGame(gameId),
-					},
-				)
+				.addFields(userFields)
 				.setTimestamp()
 				.setThumbnail(message.guild.iconURL({ forceStatic: false }));
 

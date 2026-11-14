@@ -14,5 +14,7 @@ const cargoMarketHistorySchema = new mongoose.Schema(
 
 // Hapus secara otomatis dari MongoDB setelah 3 hari (259200 detik)
 cargoMarketHistorySchema.index({ createdAt: 1 }, { expireAfterSeconds: 259200 });
+// Optimasi query histori grafik per cargo di MongoDB Atlas
+cargoMarketHistorySchema.index({ cargo_id: 1, createdAt: 1 });
 
 module.exports = mongoose.models.CargoMarketHistory || mongoose.model('CargoMarketHistory', cargoMarketHistorySchema);
