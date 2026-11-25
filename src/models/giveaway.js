@@ -6,9 +6,10 @@ const mongoose = require('mongoose');
  * @property {string} title
  * @property {string} [description]
  * @property {number} [amount]
- * @property {"FLEET_MAINTENANCE" | "FLEET_BUY" | "NC_BOOSTER" | "MARKET_MOD" | "GARAGE_UPGRADE"} [voucherCategory]
+ * @property {"FLEET_MAINTENANCE" | "FLEET_BUY" | "NC_BOOSTER" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE"} [voucherCategory]
  * @property {"percentage" | "fixed"} [voucherDiscountType]
  * @property {number} [voucherDiscountValue]
+ * @property {number} [voucherMaxDiscount]
  * @property {number} [voucherDurationHours]
  * @property {string} [imageUrl]
  */

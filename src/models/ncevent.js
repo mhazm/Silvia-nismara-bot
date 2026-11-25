@@ -9,14 +9,34 @@ const ncEventSchema = new mongoose.Schema(
 		imageUrl: { type: String },
 		type: {
 			type: String,
-			enum: ['Singleplayer', 'TruckersMP', 'HaulMP', 'all'],
+			enum: [
+				'Singleplayer',
+				'Single Player',
+				'TruckersMP',
+				'HaulMP',
+				'Convoy',
+				'all',
+			],
 			default: 'all',
 		},
 		gameId: { type: String, enum: ['1', '2', 'all'], default: 'all' },
+		jobCategory: {
+			type: String,
+			enum: ['all', 'truck', 'coach'],
+			default: 'all',
+		},
+		drivingScoreBonus: {
+			enabled: { type: Boolean, default: false },
+			gradeABonus: { type: Number, default: 0.1 },
+			gradeSBonus: { type: Number, default: 0.2 },
+			requireRealMiles: { type: Boolean, default: true },
+		},
 		participants: [
 			{
 				discordId: { type: String, required: true },
 				totalEarned: { type: Number, default: 0 },
+				jobsCount: { type: Number, default: 0 },
+				gradeBonusEarned: { type: Number, default: 0 },
 				joinedAt: { type: Date, default: Date.now },
 			},
 		],

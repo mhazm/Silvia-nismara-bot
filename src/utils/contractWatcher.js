@@ -1,6 +1,7 @@
 const GuildSettings = require('../models/guildsetting');
 const Contract = require('../models/contract');
 const { EmbedBuilder } = require('discord.js');
+const { getCoachFilterLabel } = require('./coachHelper');
 
 module.exports = async function startContractWatcher(client) {
 	console.log('🔄 Special Contract Watcher started...');
@@ -63,13 +64,14 @@ module.exports = async function startContractWatcher(client) {
 						);
 
 						if (channel) {
+							const isCoachContract = ev.contractCategory === 'coach';
 							const embed = new EmbedBuilder()
 								.setTitle(
-									`🔔 Special Contract ${ev.contractName} telah berakhir`,
+									`🔔 Special Contract ${isCoachContract ? '(Coaches) ' : ''}${ev.contractName} telah berakhir`,
 								)
 								.setColor('Red')
 								.setDescription(
-									`Special Contract **${ev.contractName}** untuk ${mapGame(gameId)} yang berjalan sejak <t:${Math.floor(new Date(ev.setAt).getTime() / 1000)}:F> telah resmi berakhir.`,
+									`Special Contract ${isCoachContract ? '**Coaches** ' : ''}**${ev.contractName}** untuk ${mapGame(gameId)} yang berjalan sejak <t:${Math.floor(new Date(ev.setAt).getTime() / 1000)}:F> telah resmi berakhir.`,
 								)
 								.addFields(
 									{
@@ -78,7 +80,9 @@ module.exports = async function startContractWatcher(client) {
 											`• **Kontrak Selesai**: ${ev.completedContracts.toLocaleString()}\n` +
 											`• **N¢ Terkumpul**: ${ev.totalNCEarned.toLocaleString()} N¢\n` +
 											`• **Jarak Total**: ${Math.floor(ev.totalDistance).toLocaleString()} km\n` +
-											`• **Massa Total**: ${ev.totalMass.toLocaleString()} ton\n` +
+											(isCoachContract
+												? `• **Total Penumpang**: ${(ev.totalPassengers || 0).toLocaleString()} pax\n`
+												: `• **Massa Total**: ${(ev.totalMass || 0).toLocaleString()} ton\n`) +
 											`• **Total Partisipan**: ${participantCount} driver`,
 									},
 									{
@@ -96,8 +100,12 @@ module.exports = async function startContractWatcher(client) {
 					ev.isActive = false;
 					await ev.save();
 
+					const targetLabel =
+						ev.contractCategory === 'coach'
+							? (ev.targetCities || []).join(', ')
+							: ev.companyName;
 					console.log(
-						`✅ Special Contract ${ev.companyName} (${mapGame(ev.gameId)}) expired & deactivated for guild ${ev.guildId}`,
+						`✅ Special Contract [${ev.contractCategory || 'truck'}] ${targetLabel} (${mapGame(ev.gameId)}) expired & deactivated for guild ${ev.guildId}`,
 					);
 				}
 			}
@@ -122,6 +130,9 @@ module.exports = async function startContractWatcher(client) {
 						guildId: ev.guildId,
 					});
 
+					const isCoachContract = ev.contractCategory === 'coach';
+					const targetCitiesStr = (ev.targetCities || []).join(', ') || 'Tidak ditentukan';
+
 					if (settings?.eventNotifyChannel) {
 						const channel = guild.channels.cache.get(
 							settings.eventNotifyChannel,
@@ -129,14 +140,26 @@ module.exports = async function startContractWatcher(client) {
 
 						if (channel) {
 							const embed = new EmbedBuilder()
-								.setTitle(`🚀 Special Contract Baru Telah Dimulai!`)
-								.setColor('Green')
+								.setTitle(
+									isCoachContract
+										? `🚌 Special Contract Coaches Telah Dimulai!`
+										: `🚀 Special Contract Baru Telah Dimulai!`,
+								)
+								.setColor(isCoachContract ? '#10B981' : 'Green')
 								.setDescription(
-									`Special Contract **${ev.contractName}** untuk ${mapGame(ev.gameId)} telah resmi dimulai.\n\n` +
-									`Ayo selesaikan pengiriman ke perusahaan **${ev.companyName}** untuk mengumpulkan poin dan mendapatkan hadiah tambahan!`
+									isCoachContract
+										? `Special Contract Coaches **${ev.contractName}** untuk ${mapGame(ev.gameId)} telah resmi dimulai.\n\n` +
+											`Ayo antar penumpang dari, menuju, atau singgah di kota **${targetCitiesStr}** (${getCoachFilterLabel(ev.coachMarketFilter)}) untuk mendapatkan bonus 2x NC!`
+										: `Special Contract **${ev.contractName}** untuk ${mapGame(ev.gameId)} telah resmi dimulai.\n\n` +
+											`Ayo selesaikan pengiriman ke perusahaan **${ev.companyName}** untuk mengumpulkan poin dan mendapatkan hadiah tambahan!`,
 								)
 								.addFields(
-									{ name: '🏢 Perusahaan Tujuan', value: ev.companyName || 'Tidak ditentukan', inline: true },
+									isCoachContract
+										? { name: '📍 Kota Target', value: targetCitiesStr, inline: true }
+										: { name: '🏢 Perusahaan Tujuan', value: ev.companyName || 'Tidak ditentukan', inline: true },
+									...(isCoachContract
+										? [{ name: '🎫 Layanan Bus', value: getCoachFilterLabel(ev.coachMarketFilter), inline: true }]
+										: []),
 									{ name: '🗓️ Berakhir Pada', value: ev.endAt ? `<t:${Math.floor(new Date(ev.endAt).getTime() / 1000)}:F>` : 'Tidak ditentukan', inline: true }
 								)
 								.setTimestamp();
@@ -148,7 +171,7 @@ module.exports = async function startContractWatcher(client) {
 					}
 
 					console.log(
-						`🚀 Special Contract ${ev.companyName} (${mapGame(ev.gameId)}) has started for guild ${ev.guildId}`,
+						`🚀 Special Contract [${ev.contractCategory || 'truck'}] ${isCoachContract ? targetCitiesStr : ev.companyName} (${mapGame(ev.gameId)}) has started for guild ${ev.guildId}`,
 					);
 				}
 			}

@@ -5,6 +5,11 @@ const specialContractHistorySchema = new mongoose.Schema({
   driverId: { type: String, required: true },  // Discord ID
   jobId: { type: String, required: true },
   gameId: { type: String, required: true },
+  contractCategory: {
+    type: String,
+    enum: ["truck", "coach"],
+    default: "truck",
+  },
 
   // Informasi job
   source: { type: String },
@@ -12,6 +17,7 @@ const specialContractHistorySchema = new mongoose.Schema({
   distanceKm: { type: Number, default: 0 },
   cargoName: { type: String },
   cargoMass: { type: Number, default: 0 },
+  totalPassengers: { type: Number, default: 0 },
   revenue: { type: Number, default: 0 },
   rating: { type: Number, default: 0 },
   ncEarned: { type: Number, default: 0 },

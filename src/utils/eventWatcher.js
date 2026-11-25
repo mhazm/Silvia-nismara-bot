@@ -1,6 +1,7 @@
 const NCEvent = require('../models/ncevent');
 const GuildSettings = require('../models/guildsetting');
 const { EmbedBuilder } = require('discord.js');
+const { formatEventCategoryLabel } = require('./ncEventHelper');
 
 module.exports = async function startEventWatcher(client) {
 	console.log('🔄 NC Event Watcher started...');
@@ -48,12 +49,20 @@ module.exports = async function startEventWatcher(client) {
 					);
 
 					if (channel) {
+						const basePct = Math.round(Number(ev.multiplier || 0) * 100);
+						const categoryLabel = formatEventCategoryLabel(ev.jobCategory);
+						const dsBonus = ev.drivingScoreBonus;
+						const gradeBonusLine = dsBonus?.enabled
+							? `\n🏅 Bonus Driving Score Aktif: Grade A **+${Math.round(Number(dsBonus.gradeABonus ?? 0.1) * 100)}%** | Grade S **+${Math.round(Number(dsBonus.gradeSBonus ?? 0.2) * 100)}%**${dsBonus.requireRealMiles !== false ? ' *(Wajib Real Miles)*' : ''}`
+							: '';
+
 						const embed = new EmbedBuilder()
 							.setTitle(`🔔 ${ev.nameEvent} NC Boost Event Resmi Dimulai!`)
 							.setColor('Yellow')
 							.setDescription(
-								`Event Terjadwal **${ev.nameEvent}** dengan multiplier **x${ev.multiplier}** sekarang telah dimulai!\n\n` +
-								`🚚 Ayo lakukan pengiriman sebanyak mungkin!\n\n` +
+								`Event Terjadwal **${ev.nameEvent}** dengan bonus dasar **+${basePct}% NC** sekarang telah dimulai!\n` +
+								`🚚 Divisi: **${categoryLabel}**${gradeBonusLine}\n\n` +
+								`Ayo lakukan pengiriman sebanyak mungkin!\n\n` +
 								`🕒 Berakhir: <t:${Math.floor(ev.endAt.getTime() / 1000)}:F> (<t:${Math.floor(ev.endAt.getTime() / 1000)}:R>)`
 							)
 							.setTimestamp()

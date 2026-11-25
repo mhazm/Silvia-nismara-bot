@@ -1,5 +1,6 @@
 const Users = require('../models/Users');
 const { EmbedBuilder } = require('discord.js');
+const { invalidateWebSessionCache } = require('./webCache');
 
 module.exports = async function startNcBoostWatcher(client) {
 	console.log('🔄 NC Boost Watcher started...');
@@ -24,9 +25,20 @@ module.exports = async function startNcBoostWatcher(client) {
 					'NC Boost Voucher';
 				const expiredTime = user.ncBoost.expiredAt;
 
-				// Nonaktifkan ncBoost
-				user.ncBoost.active = false;
-				await user.save();
+				// Nonaktifkan ncBoost secara atomik (hanya jika masih expired)
+				const updated = await Users.findOneAndUpdate(
+					{
+						_id: user._id,
+						'ncBoost.active': true,
+						'ncBoost.expiredAt': { $lte: now },
+					},
+					{ $set: { 'ncBoost.active': false } },
+					{ new: true },
+				);
+
+				if (!updated) continue;
+
+				await invalidateWebSessionCache(user._id, user.discordId);
 
 				console.log(
 					`✅ NC Boost expired untuk user ${user.name || user.discordId} (${user.discordId})`,

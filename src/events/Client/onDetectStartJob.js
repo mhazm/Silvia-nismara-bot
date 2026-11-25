@@ -149,21 +149,30 @@ module.exports = new Event({
 			});
 
 			if (existingJob && existingJob.jobId !== jobId) {
-				await JobHistory.updateOne(
-					{ _id: existingJob._id },
+				// Atomic cancel + penalty gate (mencegah double penalty jika onJobCanceled terpanggil bersamaan)
+				const canceledJob = await JobHistory.findOneAndUpdate(
 					{
-						jobStatus: 'CANCELED',
-						completedAt: new Date(),
-						error: 'START_NEW_JOB',
+						_id: existingJob._id,
+						cancelPenaltyApplied: { $ne: true },
 					},
+					{
+						$set: {
+							jobStatus: 'CANCELED',
+							completedAt: new Date(),
+							error: 'START_NEW_JOB',
+							cancelPenaltyApplied: true,
+							status: 'completed',
+						},
+					},
+					{ new: true },
 				);
 
-				// 🔥 APPLY PENALTY
-				if (!existingJob.cancelPenaltyApplied) {
+				if (canceledJob) {
+					// 🔥 APPLY PENALTY
 					await applyCancelPenalty({
 						guildId,
 						userId: discordId,
-						jobId: existingJob.jobId,
+						jobId: canceledJob.jobId,
 						managerId: __client__.user.id,
 					});
 
@@ -173,15 +182,10 @@ module.exports = new Event({
 						userId: discordId,
 						type: 'penalty',
 						points: PENALTY_POINTS,
-						// PERBAIKAN 3: Gunakan existingJob.jobId agar pinalti masuk ke ID lama yang dibatalkan
-						jobId: existingJob.jobId,
-						reason: `Pinalti Pembatalan Pekerjaan: Memulai Pekerjaan baru (#${jobId}) sebelum menyelesaikan pekerjaan sebelumnya (#${existingJob.jobId})`,
+						// PERBAIKAN 3: Gunakan canceledJob.jobId agar pinalti masuk ke ID lama yang dibatalkan
+						jobId: canceledJob.jobId,
+						reason: `Pinalti Pembatalan Pekerjaan: Memulai Pekerjaan baru (#${jobId}) sebelum menyelesaikan pekerjaan sebelumnya (#${canceledJob.jobId})`,
 					});
-
-					await JobHistory.updateOne(
-						{ _id: existingJob._id },
-						{ cancelPenaltyApplied: true },
-					);
 				}
 			}
 
@@ -318,25 +322,46 @@ module.exports = new Event({
 			);
 
 			// ==========================================================
-			//  ⭐ SPECIAL CONTRACT LOGIC
+			//  ⭐ SPECIAL CONTRACT LOGIC (Truck & Coaches)
 			// ==========================================================
+			const contractCategoryQuery = isCoach
+				? { contractCategory: 'coach' }
+				: {
+						$or: [
+							{ contractCategory: 'truck' },
+							{ contractCategory: { $exists: false } },
+						],
+					};
+
 			const contract = await Contract.findOne({
 				guildId,
 				gameId: gameId,
 				isActive: true,
+				...contractCategoryQuery,
 			});
 
 			let isSpecialContract = false;
 
 			if (contract) {
-				const source = job.source_company_name || '';
-				const destination = job.destination_company_name || '';
-				const contractName = contract.companyName.toLowerCase();
+				let matched = false;
+				let matchedCoachCity = null;
 
-				if (
-					source.toLowerCase() === contractName ||
-					destination.toLowerCase() === contractName
-				) {
+				if (isCoach) {
+					const { matchesCoachContract } = require('../../utils/coachHelper');
+					const res = matchesCoachContract(job, mappedStops, contract);
+					matched = res.matched;
+					matchedCoachCity = res.matchedCity;
+				} else {
+					const source = job.source_company_name || '';
+					const destination = job.destination_company_name || '';
+					const contractName = (contract.companyName || '').toLowerCase();
+					matched =
+						Boolean(contractName) &&
+						(source.toLowerCase() === contractName ||
+							destination.toLowerCase() === contractName);
+				}
+
+				if (matched) {
 					isSpecialContract = true;
 					await JobHistory.findOneAndUpdate(
 						{ guildId, jobId, gameId: gameId, driverId: discordId },
@@ -345,8 +370,10 @@ module.exports = new Event({
 					);
 
 					const embedReport = new EmbedBuilder()
-						.setTitle(`🚛 Special Contract Started! - Job ${jobId}`)
-						.setColor('Yellow')
+						.setTitle(
+							`${isCoach ? '🚌' : '🚛'} Special Contract Started! - Job ${jobId}`,
+						)
+						.setColor(isCoach ? '#10B981' : 'Yellow')
 						.setAuthor({
 							name: job.driver.name,
 							iconURL: job.driver.avatar_url,
@@ -354,27 +381,44 @@ module.exports = new Event({
 						})
 						.addFields(
 							{
-								name: '🚛 Driver',
+								name: isCoach ? '🚌 Driver' : '🚛 Driver',
 								value: `<@${discordId}>`,
 								inline: true,
 							},
-							{
-								name: '🏢 Perusahaan Awal',
-								value: job.source_company_name,
-								inline: true,
-							},
-							{
-								name: '🏭 Perusahaan Tujuan',
-								value: job.destination_company_name,
-								inline: true,
-							},
+							...(isCoach
+								? [
+										{
+											name: '📍 Kota Kontrak Cocok',
+											value: matchedCoachCity || (contract.targetCities || []).join(', '),
+											inline: true,
+										},
+										{
+											name: '🎫 Layanan Bus',
+											value: marketType || 'Coach Job',
+											inline: true,
+										},
+									]
+								: [
+										{
+											name: '🏢 Perusahaan Awal',
+											value: job.source_company_name || '-',
+											inline: true,
+										},
+										{
+											name: '🏭 Perusahaan Tujuan',
+											value: job.destination_company_name || '-',
+											inline: true,
+										},
+									]),
 							{
 								name: '🗺️ Rute',
 								value: `${job.source_city_name} → ${job.destination_city_name} (${job.planned_distance_km} Km)`,
 							},
 							{
-								name: '🧾 Kargo',
-								value: `${job.cargo_name} (${job.cargo_mass_t} t)`,
+								name: isCoach ? '👥 Penumpang & Stops' : '🧾 Kargo',
+								value: isCoach
+									? `${totalPassengers} penumpang (${mappedStops.length} pemberhentian)`
+									: `${job.cargo_name} (${job.cargo_mass_t} t)`,
 								inline: true,
 							},
 							{

@@ -133,7 +133,7 @@ module.exports = new Event({
 				guildId,
 				userId: discordId,
 				jobId: updatedJob.jobId,
-				managerId: client.user.id,
+				managerId: __client__.user.id,
 			});
 
 			await notifyPointResult({
