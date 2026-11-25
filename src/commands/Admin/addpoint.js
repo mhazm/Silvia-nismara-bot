@@ -94,7 +94,7 @@ module.exports = new ApplicationCommand({
 			}
 
 			// ➕ Tambah poin secara atomik (anti race-condition)
-			await Point.findOneAndUpdate(
+			const pointData = await Point.findOneAndUpdate(
 				{ guildId, userId: driver.id },
 				{ $inc: { totalPoints: jumlah } },
 				{ upsert: true, new: true },
