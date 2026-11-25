@@ -6,6 +6,30 @@ Format berkas ini mengacu pada [Keep a Changelog](https://keepachangelog.com/id/
 
 ---
 
+## [1.5.0] - 2026-11-25
+
+### Added
+- **Sistem Bagi Hasil Pemilik Armada (Penyeimbang Sewa vs Beli Fleet):**
+  - Menambahkan potongan bagi hasil dari pendapatan bersih setelah pajak (`afterTax`, tidak memotong bonus personal **Nismara+** / **Server Booster** dan tidak membatasi **Special Contract**): **`25%`** untuk kendaraan `Rental` dan **`20%`** untuk `Company`, tercatat pada `JobHistory` (`ncCost.rentShare`, `rentShareRate`), `CurrencyHistory`, Embed Discord (User & Manager Log), dan PDF Manifest.
+- **Slash Command `/closechannel` (`src/commands/Admin/closechannel.js`):**
+  - Memungkinkan staff (`manager` & `moderator`) tanpa hak `Administrator` server untuk menghapus channel khusus di dalam kategori whitelist (`1533843547781075124` & `1451964448355913758`), dilengkapi tombol konfirmasi **Ya / Tidak** (timeout 30 detik), opsi alasan, dan audit log otomatis ke `channelLog`.
+- **Driving Score, Tiered NC Boost Events & Coach Special Contracts:**
+  - Menambahkan kalkulasi otomatis **Driving Score** (`src/utils/drivingScore.js`), evaluasi event bertingkat Grade A/S dengan validasi *Real Miles* (`src/utils/ncEventHelper.js`), serta dukungan penuh **Special Contract divisi Coach** di `onDetectStartJob.js`, `RewardCalculator.js`, `DatabaseUpdater.js`, dan `/contractstatus`.
+- **Web Session Cache Invalidation & Account Hold Sync:**
+  - Menambahkan helper invalidasi cache Redis (`src/utils/webCache.js`), sinkronisasi `userCron.js`, serta penanganan status **Account Hold 90 Hari** pada event member keluar/purge.
+
+### Changed
+- **Laju Wear Armada Realistis (Paket D1):**
+  - Memperbarui akumulasi `wear.unfix_*` di `ExpenseCalculator.js` agar selaras dengan kelipatan servis rutin: **Ban `80.000 km`**, **Rem `105.000 km`**, **Mesin `180.000 km`**, dan **Transmisi `240.000 km`** *(armada lama di-grandfather tanpa perhitungan mundur)*.
+  - Menambahkan enum `'car'` dan menyelaraskan default biaya servis & replace D1 pada model `src/models/fleetStore.js`.
+
+### Fixed
+- **Fix Fuel DM `ReferenceError` (`ExpenseCalculator.js`):** Memperbaiki error `userGarage is not defined` saat mengirim DM laporan pemakaian BBM dari tangki garasi dengan menghitung `remainingGarageFuel` dari `beforeGarage`.
+- **Trigger `need_maintenance` saat Wear 100%:** Menyelaraskan kondisi status `need_maintenance` di `ExpenseCalculator.js` agar aktif saat `odometer >= maintenance.<part>` **atau** `wear.unfix_<part> >= 100`.
+- **Atomic Update `/addpoint`:** Menggunakan `$inc` atomik pada `src/commands/Admin/addpoint.js` sekaligus memperbaiki variabel `pointData` untuk notifikasi DM driver.
+
+---
+
 ## [1.4.0] - 2026-11-14
 
 ### Added
