@@ -13,6 +13,7 @@ async function buildJobInvoice(
 	driverName,
 	companyLogoUrl,
 	penaltyDetails, // Data pinalti dari main file
+	rentShareRate = 0,
 ) {
 	return new Promise(async (resolve, reject) => {
 		const doc = new PDFDocument({ size: 'A4', margin: 0 });
@@ -587,6 +588,15 @@ async function buildJobInvoice(
 		if (cost.rent > 0) {
 			doc.text(`Vehicle Rental`, 312, expY);
 			doc.text(`-${cost.rent} N¢`, 480, expY, {
+				width: 55,
+				align: 'right',
+			});
+			expY += 15;
+		}
+		if (cost.rentShare > 0) {
+			const sharePct = Math.round((rentShareRate || 0.25) * 100);
+			doc.text(`Owner Revenue Share (${sharePct}%)`, 312, expY);
+			doc.text(`-${cost.rentShare} N¢`, 480, expY, {
 				width: 55,
 				align: 'right',
 			});

@@ -150,43 +150,117 @@ async function calculateExpenses(context, client) {
 				context.rentPricePerKm = 0.5;
 				context.cost.rent = Math.round(km * context.rentPricePerKm);
 			} else if (usedFleet.status === 'active') {
-				usedFleet.odometer += km;
-				usedFleet.wear.unfix_engine = Math.min(
-					100,
-					usedFleet.wear.unfix_engine + (km / 500) * 0.1,
-				);
-				usedFleet.wear.unfix_tires = Math.min(
-					100,
-					usedFleet.wear.unfix_tires + (km / 200) * 0.1,
-				);
-				usedFleet.wear.unfix_transmission = Math.min(
-					100,
-					usedFleet.wear.unfix_transmission + (km / 800) * 0.1,
-				);
-				usedFleet.wear.unfix_brakes = Math.min(
-					100,
-					usedFleet.wear.unfix_brakes + (km / 300) * 0.1,
-				);
+				// Wear D1: Ban 80k, Rem 105k, Mesin 180k, Transmisi 240k km (100%)
+				const engineWearAdd = (km / 180000) * 100;
+				const tiresWearAdd = (km / 80000) * 100;
+				const transWearAdd = (km / 240000) * 100;
+				const brakesWearAdd = (km / 105000) * 100;
 
-				const engineDiff =
-					usedFleet.odometer - usedFleet.last_maintenance.engine;
-				const tiresDiff =
-					usedFleet.odometer - usedFleet.last_maintenance.tires;
-				const transDiff =
-					usedFleet.odometer -
-					usedFleet.last_maintenance.transmission;
-				const brakesDiff =
-					usedFleet.odometer - usedFleet.last_maintenance.brakes;
-
-				if (
-					engineDiff >= usedFleet.maintenance.engine ||
-					tiresDiff >= usedFleet.maintenance.tires ||
-					transDiff >= usedFleet.maintenance.transmission ||
-					brakesDiff >= usedFleet.maintenance.brakes
-				) {
-					usedFleet.status = 'need_maintenance';
-				}
-				await usedFleet.save();
+				// Atomic conditional update: mencegah lost update / menimpa status 'onservice' dari Website
+				await Fleet.findOneAndUpdate(
+					{ _id: usedFleet._id, status: 'active' },
+					[
+						{
+							$set: {
+								odometer: {
+									$add: [{ $ifNull: ['$odometer', 0] }, km],
+								},
+								'wear.unfix_engine': {
+									$min: [
+										100,
+										{
+											$add: [
+												{ $ifNull: ['$wear.unfix_engine', 0] },
+												engineWearAdd,
+											],
+										},
+									],
+								},
+								'wear.unfix_tires': {
+									$min: [
+										100,
+										{
+											$add: [
+												{ $ifNull: ['$wear.unfix_tires', 0] },
+												tiresWearAdd,
+											],
+										},
+									],
+								},
+								'wear.unfix_transmission': {
+									$min: [
+										100,
+										{
+											$add: [
+												{ $ifNull: ['$wear.unfix_transmission', 0] },
+												transWearAdd,
+											],
+										},
+									],
+								},
+								'wear.unfix_brakes': {
+									$min: [
+										100,
+										{
+											$add: [
+												{ $ifNull: ['$wear.unfix_brakes', 0] },
+												brakesWearAdd,
+											],
+										},
+									],
+								},
+							},
+						},
+						{
+							$set: {
+								status: {
+									$cond: {
+										if: {
+											$or: [
+												{
+													$gte: [
+														'$odometer',
+														{ $ifNull: ['$maintenance.engine', 45000] },
+													],
+												},
+												{
+													$gte: [
+														'$odometer',
+														{ $ifNull: ['$maintenance.tires', 20000] },
+													],
+												},
+												{
+													$gte: [
+														'$odometer',
+														{ $ifNull: ['$maintenance.transmission', 60000] },
+													],
+												},
+												{
+													$gte: [
+														'$odometer',
+														{ $ifNull: ['$maintenance.brakes', 35000] },
+													],
+												},
+												{ $gte: [{ $ifNull: ['$wear.unfix_engine', 0] }, 100] },
+												{ $gte: [{ $ifNull: ['$wear.unfix_tires', 0] }, 100] },
+												{
+													$gte: [
+														{ $ifNull: ['$wear.unfix_transmission', 0] },
+														100,
+													],
+												},
+												{ $gte: [{ $ifNull: ['$wear.unfix_brakes', 0] }, 100] },
+											],
+										},
+										then: 'need_maintenance',
+										else: '$status',
+									},
+								},
+							},
+						},
+					],
+					{ new: true },
+				);
 			}
 		} else if (!job.vehicle) {
 			// Quick Job / Rental
@@ -230,14 +304,33 @@ async function calculateExpenses(context, client) {
 		let fuelBoughtFromMarket = 0;
 		let fuelRemainingNeeded = Math.round(job.fuel_used_l);
 
-		const userGarage = await Garage.findOne({ discordId });
-		if (userGarage && userGarage.fuelStock > 0) {
+		// Atomic deduction of fuelStock (return pre-update doc to compute exact fuel drawn)
+		const beforeGarage = await Garage.findOneAndUpdate(
+			{ discordId, fuelStock: { $gt: 0 } },
+			[
+				{
+					$set: {
+						fuelStock: {
+							$max: [
+								0,
+								{
+									$subtract: [
+										{ $ifNull: ['$fuelStock', 0] },
+										fuelRemainingNeeded,
+									],
+								},
+							],
+						},
+					},
+				},
+			],
+			{ new: false },
+		);
+		if (beforeGarage && beforeGarage.fuelStock > 0) {
 			fuelFromGarage = Math.min(
 				fuelRemainingNeeded,
-				userGarage.fuelStock,
+				beforeGarage.fuelStock,
 			);
-			userGarage.fuelStock -= fuelFromGarage;
-			await userGarage.save();
 			fuelRemainingNeeded -= fuelFromGarage;
 
 			try {
@@ -277,9 +370,13 @@ async function calculateExpenses(context, client) {
 				});
 
 			if (fuelFromGarage > 0) {
+				const remainingGarageFuel = Math.max(
+					0,
+					Math.round((beforeGarage?.fuelStock || 0) - fuelFromGarage),
+				);
 				fuelEmbed.addFields({
 					name: '✅ Diambil dari Garasi',
-					value: `${Math.round(fuelFromGarage)} L\n*(Sisa stok tangki Anda: **${Math.round(userGarage.fuelStock)} L**)*`,
+					value: `${Math.round(fuelFromGarage)} L\n*(Sisa stok tangki Anda: **${remainingGarageFuel} L**)*`,
 					inline: false,
 				});
 			}

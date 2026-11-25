@@ -3,6 +3,8 @@ const CurrencyHistory = require('../../models/currencyHistory');
 const jobHistory = require('../../models/jobHistory');
 const Contract = require('../../models/contract');
 const Users = require('../../models/Users');
+const { invalidateWebSessionCache } = require('../../utils/webCache');
+const { recalculateAndSaveDrivingScore } = require('../../utils/drivingScore');
 const {
 	isCoachJob,
 	mapJobStops,
@@ -30,9 +32,11 @@ async function updateDatabase(context, client) {
 		vehicleStatus,
 		fleetDataObj,
 		rentPricePerKm,
+		rentShareRate,
 		marketFuelPricePerL,
 		maintenancePenaltyAmount,
 		isSpecialContract,
+		eventBoostMeta,
 	} = context;
 
 	// 1. UPDATE CURRENCY
@@ -73,13 +77,25 @@ async function updateDatabase(context, client) {
 		});
 	}
 	if (reward.event > 0) {
+		let eventReason = `NC Boost Event bonus - Job #${jobId}`;
+		if (eventBoostMeta) {
+			const basePct = Math.round(eventBoostMeta.baseMultiplier * 100);
+			if (eventBoostMeta.appliedGrade && eventBoostMeta.extraMultiplier > 0) {
+				const extraPct = Math.round(eventBoostMeta.extraMultiplier * 100);
+				eventReason = `NC Boost Event (+${basePct}% Base + ${extraPct}% Grade ${eventBoostMeta.appliedGrade}) - Job #${jobId}`;
+			} else if (eventBoostMeta.forfeitedByRaceMiles) {
+				eventReason = `NC Boost Event (+${basePct}% Base, Extra Grade ${eventBoostMeta.forfeitedGrade} hangus: Race Miles) - Job #${jobId}`;
+			} else {
+				eventReason = `NC Boost Event (+${basePct}%) - Job #${jobId}`;
+			}
+		}
 		historyRecords.push({
 			guildId,
 			userId: discordId,
 			amount: reward.event,
 			managerId: client.user.id,
 			type: 'earn',
-			reason: `NC Boost Event bonus - Job #${jobId}`,
+			reason: eventReason,
 		});
 	}
 	if (reward.userBoost > 0) {
@@ -143,6 +159,17 @@ async function updateDatabase(context, client) {
 			managerId: client.user.id,
 			type: 'spend',
 			reason: `Vehicle Rental Cost - Job #${jobId}`,
+		});
+	}
+	if (cost.rentShare > 0) {
+		const sharePct = Math.round((rentShareRate || 0.25) * 100);
+		historyRecords.push({
+			guildId,
+			userId: discordId,
+			amount: cost.rentShare,
+			managerId: client.user.id,
+			type: 'spend',
+			reason: `Vehicle Owner Revenue Share (${sharePct}%) - Job #${jobId}`,
 		});
 	}
 	if (cost.service > 0) {
@@ -225,6 +252,7 @@ async function updateDatabase(context, client) {
 				vehicleStatus: vehicleStatus,
 				fleet_data: fleetDataObj,
 				rentPricePerKm: rentPricePerKm,
+				rentShareRate: rentShareRate || 0,
 				marketFuelPricePerL: marketFuelPricePerL,
 				nc: reward,
 				ncCost: cost,
@@ -237,6 +265,12 @@ async function updateDatabase(context, client) {
 				xp: xp,
 				maintenance_penalty: maintenancePenaltyAmount || 0,
 				penalty: penalty,
+				lateDelivery: Boolean(job.late_delivery),
+				maxSpeedKmh: Number(job.max_speed_kmh || 0),
+				averageSpeedKmh: Number(job.average_speed_kmh || 0),
+				speeding: Boolean(job.speeding),
+				totalSpeedingTime: Number(job.total_speeding_time || 0),
+				autoPark: Boolean(job.auto_park),
 				status: 'completed',
 				completedAt: new Date(job.completed_at),
 				updatedAt: new Date(),
@@ -254,22 +288,32 @@ async function updateDatabase(context, client) {
 		);
 	}
 
-	// 4. CONTRACT COMPLETION (Special Contract)
+	// 4. CONTRACT COMPLETION (Special Contract — Truck & Coaches terpisah per contractCategory)
 	if (isSpecialContract === true) {
 		const nc = Number(reward.total) || 0;
 		const distance = job.driven_distance_km ?? 0;
-		const mass = job.cargo_mass_t ?? 0;
+		const mass = isCoach ? 0 : (job.cargo_mass_t ?? 0);
+		const pax = isCoach ? totalPassengers : 0;
 		const targetGameId = String(gameId);
 		const driverId = driver?.userId || discordId;
+		const categoryFilter = isCoach
+			? { contractCategory: 'coach' }
+			: {
+					$or: [
+						{ contractCategory: 'truck' },
+						{ contractCategory: { $exists: false } },
+					],
+				};
 
 		await Contract.updateOne(
-			{ guildId, gameId: targetGameId, isActive: true },
+			{ guildId, gameId: targetGameId, isActive: true, ...categoryFilter },
 			{
 				$inc: {
 					completedContracts: 1,
 					totalNCEarned: nc,
 					totalDistance: distance,
 					totalMass: mass,
+					totalPassengers: pax,
 				},
 			},
 		);
@@ -279,6 +323,7 @@ async function updateDatabase(context, client) {
 				guildId,
 				gameId: targetGameId,
 				isActive: true,
+				...categoryFilter,
 				'contributors.driverId': driverId,
 			},
 			{
@@ -287,13 +332,14 @@ async function updateDatabase(context, client) {
 					'contributors.$.totalNC': nc,
 					'contributors.$.totalDistance': distance,
 					'contributors.$.totalMass': mass,
+					'contributors.$.totalPassengers': pax,
 				},
 			},
 		);
 
 		if (contributorUpdate.modifiedCount === 0) {
 			await Contract.updateOne(
-				{ guildId, gameId: targetGameId, isActive: true },
+				{ guildId, gameId: targetGameId, isActive: true, ...categoryFilter },
 				{
 					$push: {
 						contributors: {
@@ -302,6 +348,7 @@ async function updateDatabase(context, client) {
 							totalNC: nc,
 							totalDistance: distance,
 							totalMass: mass,
+							totalPassengers: pax,
 						},
 					},
 				},
@@ -331,9 +378,20 @@ async function updateDatabase(context, client) {
 			console.log(`Selamat! ${discordId} naik ke level ${newLevel}`);
 			context.levelUp = newLevel;
 		}
+		await invalidateWebSessionCache(updatedUser._id, discordId);
 		console.log(
 			`✨ Driver ${context.truckyName} mendapatkan ${xp.total} XP!`,
 		);
+	}
+
+	// 5b. AUTO-RECALCULATE DRIVING SCORE (Opsi B Hybrid)
+	try {
+		const scoreResult = await recalculateAndSaveDrivingScore(discordId);
+		if (scoreResult) {
+			context.drivingScore = scoreResult;
+		}
+	} catch (dsErr) {
+		console.error('❌ Gagal memperbarui Driving Score:', dsErr.message);
 	}
 
 	try {

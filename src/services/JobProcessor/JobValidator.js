@@ -184,7 +184,7 @@ async function validateAndFetchJob(client, message) {
 		roleMentions,
 		manajerLogChannel,
 		// Initialize structures
-		cost: { rent: 0, service: 0, fuel: 0, fines: 0, total: 0 },
+		cost: { rent: 0, rentShare: 0, service: 0, fuel: 0, fines: 0, total: 0 },
 		reward: {
 			base: 0,
 			special: 0,
@@ -224,6 +224,7 @@ async function validateAndFetchJob(client, message) {
 			in_game_id: null,
 		},
 		rentPricePerKm: 0,
+		rentShareRate: 0,
 		marketFuelPricePerL: 0,
 		isFleetMaintenancePenalty: false,
 		maintenancePenaltyAmount: 0,

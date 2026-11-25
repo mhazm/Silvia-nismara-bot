@@ -1,8 +1,16 @@
 const Cargo = require('../../models/cargo');
+const Contract = require('../../models/contract');
 const jobHistory = require('../../models/jobHistory');
 const SpecialContractHistory = require('../../models/specialContractHistory');
 const NCEvent = require('../../models/ncevent');
-const { isCoachJob, getCoachCargoKey } = require('../../utils/coachHelper');
+const {
+	isCoachJob,
+	getCoachCargoKey,
+	mapJobStops,
+	calcTotalPassengers,
+	matchesCoachContract,
+} = require('../../utils/coachHelper');
+const { evaluateNcEventForJob } = require('../../utils/ncEventHelper');
 
 /**
  * Calculates all rewards (NC) for the completed job.
@@ -48,7 +56,7 @@ async function calculateRewards(context, client, message) {
 		`💰 Reward Job: +${rewardJob} | Reward Km: ${rewardKm} | Cargo Revenue: ${cargoRevenue}`,
 	);
 
-	// 1. SPECIAL CONTRACT CHECK
+	// 1. SPECIAL CONTRACT CHECK (Truck & Coaches)
 	const activeSC = await jobHistory.findOne({
 		guildId,
 		driverId: discordId,
@@ -57,31 +65,77 @@ async function calculateRewards(context, client, message) {
 		isSpecialContract: true,
 	});
 
-	if (activeSC && activeSC.jobId === String(jobId)) {
+	const mappedStops = isCoach ? mapJobStops(job.stops) : [];
+	const totalPassengers = isCoach
+		? calcTotalPassengers(mappedStops) || Number(driverJob?.totalPassengers || 0)
+		: 0;
+
+	let qualifiesForSC = Boolean(activeSC && activeSC.jobId === String(jobId));
+
+	// Untuk Coach: jika belum ditandai di start (atau ada minPassengers), cek kontrak coach aktif di saat selesai
+	if (isCoach) {
+		const activeCoachContract = await Contract.findOne({
+			guildId,
+			gameId: String(gameId),
+			contractCategory: 'coach',
+			isActive: true,
+		}).lean();
+
+		if (activeCoachContract) {
+			if (!qualifiesForSC) {
+				const check = matchesCoachContract(job, mappedStops, activeCoachContract);
+				if (check.matched) {
+					qualifiesForSC = true;
+				}
+			}
+			const minPax = Number(activeCoachContract.minPassengers || 0);
+			if (qualifiesForSC && minPax > 0 && totalPassengers < minPax) {
+				qualifiesForSC = false;
+				console.log(
+					`🚌 Coach job #${jobId} tidak memenuhi minPassengers (${totalPassengers}/${minPax}) untuk Special Contract.`,
+				);
+			}
+		}
+	}
+
+	if (qualifiesForSC) {
 		context.isSpecialContract = true;
 		context.reward.special = Math.round(rewardJob * 2); // special job = 2x
 
-		activeSC.active = false;
-		await activeSC.save();
+		if (activeSC) {
+			activeSC.active = false;
+			await activeSC.save();
+		} else {
+			await jobHistory.updateOne(
+				{ guildId, driverId: discordId, jobId: String(jobId), gameId: gameId },
+				{ $set: { isSpecialContract: true } },
+			);
+		}
 
 		await SpecialContractHistory.create({
 			guildId,
 			driverId: discordId,
 			jobId,
 			gameId: gameId,
-			destination: job.destination_company_name || '',
-			source: job.source_company_name || '',
+			contractCategory: isCoach ? 'coach' : 'truck',
+			destination: isCoach
+				? job.destination_city_name || ''
+				: job.destination_company_name || '',
+			source: isCoach
+				? job.source_city_name || ''
+				: job.source_company_name || '',
 			distanceKm: km,
 			ncEarned: context.reward.special,
 			revenue: job.revenue ?? 0,
-			cargoName: job.cargo_name,
-			cargoMass: job.cargo_mass_t ?? 0,
+			cargoName: isCoach ? job.market || 'Coach Job' : job.cargo_name,
+			cargoMass: isCoach ? 0 : (job.cargo_mass_t ?? 0),
+			totalPassengers: isCoach ? totalPassengers : 0,
 			rating: job.delivery_rating_details?.rating ?? 0,
 			completedAt: new Date(),
 		});
 
 		console.log(
-			`⭐ Special Contract ${gameName} Detected → +${context.reward.special} NC`,
+			`⭐ Special Contract ${isCoach ? 'Coaches' : 'Truck'} ${gameName} Detected → +${context.reward.special} NC`,
 		);
 	}
 
@@ -125,69 +179,110 @@ async function calculateRewards(context, client, message) {
 		);
 	}
 
-	// 4. EVENT MULTIPLIER
-	const activeEvent = await NCEvent.findOne({
+	// 4. EVENT MULTIPLIER (mendukung multi-event, filter divisi Truck/Coaches, & Tiered Driving Score Grade A/S)
+	const activeEvents = await NCEvent.find({
 		guildId,
 		isActive: true,
-		endAt: { $gt: new Date() },
-	});
+		endAt: { $gt: now },
+	}).lean();
 
-	if (activeEvent) {
-		let isEligible = true;
+	if (activeEvents.length > 0) {
+		const evaluation = evaluateNcEventForJob(activeEvents, {
+			gameId,
+			gameMode: driverJob.gameMode || 'sp',
+			isCoach,
+			statsType: job.stats_type,
+			drivingScore: userData?.drivingScore || null,
+		});
 
-		// Check Game ID
-		if (
-			activeEvent.gameId !== 'all' &&
-			activeEvent.gameId !== String(gameId)
-		) {
-			isEligible = false;
-		}
+		if (evaluation) {
+			const {
+				event: matchedEvent,
+				baseMultiplier,
+				extraMultiplier,
+				totalMultiplier,
+				appliedGrade,
+				forfeitedByRaceMiles,
+				forfeitedGrade,
+			} = evaluation;
 
-		// Check Type (Singleplayer vs TruckersMP vs HaulMP)
-		if (isEligible && activeEvent.type !== 'all') {
-			const gameMode = (driverJob.gameMode || 'sp').toLowerCase();
-
-			if (
-				activeEvent.type === 'TruckersMP' &&
-				gameMode !== 'truckersmp'
-			) {
-				isEligible = false;
-			} else if (activeEvent.type === 'HaulMP' && gameMode !== 'haulmp') {
-				isEligible = false;
-			} else if (
-				activeEvent.type === 'Singleplayer' &&
-				gameMode !== 'sp'
-			) {
-				isEligible = false;
-			}
-		}
-
-		if (isEligible) {
 			context.isActiveEvent = true;
-			const eventMultiplier = activeEvent.multiplier;
-			context.reward.event = Math.round(rewardJob * eventMultiplier);
+			const baseEventAmount = Math.round(rewardJob * baseMultiplier);
+			const totalEventAmount = Math.round(rewardJob * totalMultiplier);
+			const gradeBonusAmount = Math.max(0, totalEventAmount - baseEventAmount);
 
-			// 🔹 Tambahkan / Update Partisipan di Database
-			const participantIndex = activeEvent.participants.findIndex(
-				(p) => p.discordId === discordId,
+			context.reward.event = totalEventAmount;
+			context.eventBoostMeta = {
+				eventId: matchedEvent._id,
+				eventName: matchedEvent.nameEvent,
+				jobCategory: matchedEvent.jobCategory || 'all',
+				baseMultiplier,
+				extraMultiplier,
+				totalMultiplier,
+				appliedGrade,
+				forfeitedByRaceMiles,
+				forfeitedGrade,
+				baseEventAmount,
+				gradeBonusAmount,
+			};
+
+			// 🔹 Tambahkan / Update Partisipan di Database secara atomik (anti race-condition)
+			const participantUpdate = await NCEvent.updateOne(
+				{ _id: matchedEvent._id, 'participants.discordId': discordId },
+				{
+					$inc: {
+						'participants.$.totalEarned': totalEventAmount,
+						'participants.$.jobsCount': 1,
+						'participants.$.gradeBonusEarned': gradeBonusAmount,
+					},
+				},
 			);
 
-			if (participantIndex !== -1) {
-				activeEvent.participants[participantIndex].totalEarned +=
-					context.reward.event;
-			} else {
-				activeEvent.participants.push({
-					discordId: discordId,
-					totalEarned: context.reward.event,
-				});
+			if (participantUpdate.matchedCount === 0) {
+				const pushRes = await NCEvent.updateOne(
+					{
+						_id: matchedEvent._id,
+						'participants.discordId': { $ne: discordId },
+					},
+					{
+						$push: {
+							participants: {
+								discordId: discordId,
+								totalEarned: totalEventAmount,
+								jobsCount: 1,
+								gradeBonusEarned: gradeBonusAmount,
+								joinedAt: new Date(),
+							},
+						},
+					},
+				);
+
+				// Fallback jika concurrent job lain baru saja melakukan $push untuk discordId yang sama
+				if (pushRes.modifiedCount === 0) {
+					await NCEvent.updateOne(
+						{ _id: matchedEvent._id, 'participants.discordId': discordId },
+						{
+							$inc: {
+								'participants.$.totalEarned': totalEventAmount,
+								'participants.$.jobsCount': 1,
+								'participants.$.gradeBonusEarned': gradeBonusAmount,
+							},
+						},
+					);
+				}
 			}
 
-			await activeEvent.save();
-
-			console.log(`🎉 Event NC Boost aktif → x${eventMultiplier}`);
+			const gradeLog = appliedGrade
+				? ` (+${Math.round(extraMultiplier * 100)}% Grade ${appliedGrade})`
+				: forfeitedByRaceMiles
+					? ` (Extra Grade ${forfeitedGrade} hangus: bukan Real Miles)`
+					: '';
+			console.log(
+				`🎉 Event NC Boost "${matchedEvent.nameEvent}" aktif → Base +${Math.round(baseMultiplier * 100)}%${gradeLog} = +${totalEventAmount} NC`,
+			);
 		} else {
 			console.log(
-				'NC event active but job not eligible (Game/Type mismatch).',
+				'NC event active but job not eligible (Game/Type/Category mismatch).',
 			);
 		}
 	} else {
@@ -329,6 +424,27 @@ async function calculateRewards(context, client, message) {
 	context.reward.taxAmount = Math.round(subTotal * taxRate);
 	const afterTax = subTotal - context.reward.taxAmount;
 
+	// 9b. BAGI HASIL PEMILIK ARMADA (Rental 25%, Company 20% dari afterTax; tidak memotong Nismara+ / Server Booster)
+	let rentShareRate = 0;
+	if (context.vehicleStatus === 'Rental') {
+		rentShareRate = 0.25;
+	} else if (context.vehicleStatus === 'Company') {
+		rentShareRate = 0.2;
+	}
+	context.rentShareRate = rentShareRate;
+	context.cost.rentShare =
+		rentShareRate > 0 ? Math.round(afterTax * rentShareRate) : 0;
+	if (context.cost.rentShare > 0) {
+		context.cost.total = Math.round(
+			(context.cost.rent || 0) +
+				context.cost.rentShare +
+				(context.cost.service || 0) +
+				(context.cost.fuel || 0) +
+				(context.cost.fines || 0) -
+				(context.discount?.total || 0),
+		);
+	}
+
 	context.reward.total = Math.round(
 		afterTax + context.reward.booster + context.reward.nismaraplus,
 	);
@@ -365,6 +481,9 @@ async function calculateRewards(context, client, message) {
 	console.log(`TOTAL DISCOUNT : ${context.discount.total}`);
 	console.log(`--------------------------------------`);
 	console.log(`Rental   : ${cost.rent}`);
+	console.log(
+		`Rent Share (${((context.rentShareRate || 0) * 100).toFixed(0)}%) : ${cost.rentShare || 0}`,
+	);
 	console.log(`Service  : ${cost.service}`);
 	console.log(`Fuel     : ${cost.fuel}`);
 	console.log(`Fines    : ${cost.fines}`);

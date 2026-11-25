@@ -81,6 +81,7 @@ module.exports = new Event({
 				driver,
 				currentPenaltyPoints,
 				totalPointsBefore,
+				eventBoostMeta,
 			} = context;
 
 			// --- EMBED REPORT NC MANAGER ---
@@ -108,12 +109,19 @@ module.exports = new Event({
 							value: `+${reward.hardcore} N¢`,
 							inline: true,
 						});
-					if (reward.event > 0)
+					if (reward.event > 0) {
+						let eventLogVal = `+${reward.event} N¢`;
+						if (eventBoostMeta?.appliedGrade && eventBoostMeta.extraMultiplier > 0) {
+							eventLogVal += ` (+${Math.round(eventBoostMeta.baseMultiplier * 100)}% Base + ${Math.round(eventBoostMeta.extraMultiplier * 100)}% Grade ${eventBoostMeta.appliedGrade})`;
+						} else if (eventBoostMeta?.forfeitedByRaceMiles) {
+							eventLogVal += ` (+${Math.round(eventBoostMeta.baseMultiplier * 100)}% Base • Grade ${eventBoostMeta.forfeitedGrade} hangus: Race Miles)`;
+						}
 						ncField.push({
 							name: '🎉 Event NC Boost Earned',
-							value: `+${reward.event} N¢`,
+							value: eventLogVal,
 							inline: true,
 						});
+					}
 					if (reward.userBoost > 0)
 						ncField.push({
 							name: '🚀 Personal NC Boost',
@@ -162,6 +170,14 @@ module.exports = new Event({
 							value: `-${cost.rent} N¢`,
 							inline: false,
 						});
+					if (cost.rentShare > 0) {
+						const sharePct = Math.round((context.rentShareRate || 0.25) * 100);
+						ncField.push({
+							name: `🤝 Owner Revenue Share (${sharePct}%)`,
+							value: `-${cost.rentShare} N¢`,
+							inline: true,
+						});
+					}
 					if (cost.service > 0)
 						ncField.push({
 							name: '🔧 Vehicle Service Cost',
@@ -230,10 +246,19 @@ module.exports = new Event({
 				rewardLines.push(
 					`• Hardcore Bonus: \`+${reward.hardcore.toLocaleString('id-ID')} N¢\``,
 				);
-			if (reward.event > 0)
+			if (reward.event > 0) {
+				let eventSuffix = '';
+				if (eventBoostMeta?.appliedGrade && eventBoostMeta.extraMultiplier > 0) {
+					const basePct = Math.round(eventBoostMeta.baseMultiplier * 100);
+					const extraPct = Math.round(eventBoostMeta.extraMultiplier * 100);
+					eventSuffix = ` (+${basePct}% + ${extraPct}% Grade ${eventBoostMeta.appliedGrade})`;
+				} else if (eventBoostMeta?.forfeitedByRaceMiles) {
+					eventSuffix = ` (Extra Grade ${eventBoostMeta.forfeitedGrade} tidak aktif: Race Miles)`;
+				}
 				rewardLines.push(
-					`• Event Boost: \`+${reward.event.toLocaleString('id-ID')} N¢\``,
+					`• Event Boost${eventSuffix}: \`+${reward.event.toLocaleString('id-ID')} N¢\``,
 				);
+			}
 			if (reward.userBoost > 0) {
 				const boostMult = reward.userBoostMultiplier
 					? ` (x${reward.userBoostMultiplier})`
@@ -284,6 +309,12 @@ module.exports = new Event({
 				costLines.push(
 					`• Rental Cost: \`-${cost.rent.toLocaleString('id-ID')} N¢\``,
 				);
+			if (cost.rentShare > 0) {
+				const sharePct = Math.round((context.rentShareRate || 0.25) * 100);
+				costLines.push(
+					`• Bagi Hasil Pemilik (${sharePct}%): \`-${cost.rentShare.toLocaleString('id-ID')} N¢\``,
+				);
+			}
 			if (cost.service > 0)
 				costLines.push(
 					`• Service Cost: \`-${cost.service.toLocaleString('id-ID')} N¢\``,
@@ -413,6 +444,7 @@ module.exports = new Event({
 				truckyName,
 				companyLogoUrl,
 				penalty,
+				context.rentShareRate || 0,
 			);
 			const pdfAttachment = new AttachmentBuilder(pdfBuffer, {
 				name: `Manifest-Job-${jobId}-${job.driver.name}.pdf`,

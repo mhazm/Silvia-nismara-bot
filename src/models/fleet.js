@@ -6,6 +6,11 @@ const fleetSchema = new mongoose.Schema(
 		fleet_name: { type: String, required: true },
 		game_id: { type: String, required: true },
 		fleet_number: { type: String, required: true },
+		owner: {
+			type: mongoose.Schema.Types.ObjectId,
+			ref: 'User',
+			default: null,
+		},
 		driver: {
 			type: mongoose.Schema.Types.ObjectId,
 			ref: 'User',
