@@ -93,23 +93,12 @@ module.exports = new ApplicationCommand({
 				);
 			}
 
-			// Ambil atau buat data poin
-			let pointData = await Point.findOne({
-				guildId,
-				userId: driver.id,
-			});
-
-			if (!pointData) {
-				pointData = await Point.create({
-					guildId,
-					userId: driver.id,
-					totalPoints: 0,
-				});
-			}
-
-			// ➕ Tambah poin
-			pointData.totalPoints += jumlah;
-			await pointData.save();
+			// ➕ Tambah poin secara atomik (anti race-condition)
+			await Point.findOneAndUpdate(
+				{ guildId, userId: driver.id },
+				{ $inc: { totalPoints: jumlah } },
+				{ upsert: true, new: true },
+			);
 
 			// 📝 Simpan history
 			await PointHistory.create({
