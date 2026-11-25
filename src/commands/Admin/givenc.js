@@ -96,18 +96,12 @@ module.exports = new ApplicationCommand({
 			);
 		}
 
-		// Update currency
-		let currency = await Currency.findOne({ guildId, userId: target.id });
-		if (!currency) {
-			currency = await Currency.create({
-				guildId,
-				userId: target.id,
-				totalNC: 0,
-			});
-		}
-
-		currency.totalNC += amount;
-		await currency.save();
+		// Atomic update currency (anti race-condition)
+		const currency = await Currency.findOneAndUpdate(
+			{ guildId, userId: target.id },
+			{ $inc: { totalNC: amount } },
+			{ upsert: true, new: true },
+		);
 
 		// Notifikasi ke owner jika pemberian NC melebihi 10.000
 		if (amount >= 10000) {

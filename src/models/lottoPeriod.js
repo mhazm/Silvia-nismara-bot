@@ -5,7 +5,7 @@ const lottoPeriodSchema = new mongoose.Schema(
     periodNumber: { type: Number, required: true, unique: true },
     status: {
       type: String,
-      enum: ["OPEN", "CLOSED", "DRAWN"],
+      enum: ["OPEN", "DRAWING", "CLOSED", "DRAWN"],
       default: "OPEN",
     },
     baseJackpot: { type: Number, default: 10000 },

@@ -2,6 +2,7 @@ const GuildSettings = require('../models/guildsetting');
 const LeaveHistory = require('../models/leaveHistory');
 const Users = require('../models/Users');
 const { EmbedBuilder } = require('discord.js');
+const { invalidateWebSessionCache } = require('./webCache');
 
 module.exports = async function startCouponWatcher(client) {
 	console.log('🔄 Member Vacation Watcher started...');
@@ -34,14 +35,12 @@ module.exports = async function startCouponWatcher(client) {
 					},
 				);
 
-				await Users.updateOne(
+				const updatedUser = await Users.findOneAndUpdate(
 					{ discordId: ev.userId },
-					{ isOnLeave: false },
+					{ $set: { isOnLeave: false } },
+					{ new: true },
 				);
-
-				const userDiscordID = await Users.findOne({
-					discordId: ev.userId,
-				});
+				await invalidateWebSessionCache(updatedUser?._id, ev.userId);
 
 				const messageEmbed = new EmbedBuilder()
 					.setTitle(`🔔 Pemberitahuan Cuti telah berakhir`)

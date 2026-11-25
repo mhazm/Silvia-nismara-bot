@@ -10,6 +10,7 @@ const LeaveHistory = require('../../models/leaveHistory');
 const Users = require('../../models/Users');
 const GuildSettings = require('../../models/guildsetting');
 const DriverData = require('../../models/driverlink');
+const { invalidateWebSessionCache } = require('../../utils/webCache');
 
 module.exports = new ApplicationCommand({
 	command: {
@@ -131,10 +132,12 @@ module.exports = new ApplicationCommand({
 				status: 'active',
 			});
 
-			await Users.updateOne(
+			const updatedUser = await Users.findOneAndUpdate(
 				{ discordId: driver.id },
-				{ isOnLeave: true },
+				{ $set: { isOnLeave: true } },
+				{ new: true },
 			);
+			await invalidateWebSessionCache(updatedUser?._id, driver.id);
 
 			// 🎯 Embed respon
 			const embed = new EmbedBuilder()

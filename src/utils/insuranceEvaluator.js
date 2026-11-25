@@ -1,6 +1,7 @@
 const cron = require('node-cron');
 const Users = require('../models/Users');
 const InsuranceClaimHistory = require('../models/insuranceClaimHistory');
+const { invalidateWebSessionCache } = require('./webCache');
 
 module.exports = async function insuranceEvaluator(client) {
 	// Berjalan setiap hari Minggu jam 00:00 WIB
@@ -53,6 +54,7 @@ module.exports = async function insuranceEvaluator(client) {
 						{ discordId: discordId },
 						{ $set: { 'insurance.rating': currentRating } },
 					);
+					await invalidateWebSessionCache(user._id, discordId);
 				}
 
 				console.log('✅ [CRON] Evaluasi Rating Asuransi selesai.');

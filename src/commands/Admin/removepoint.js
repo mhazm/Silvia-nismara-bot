@@ -92,15 +92,24 @@ module.exports = new ApplicationCommand({
 			);
 		}
 
-		let pointData = await Point.findOne({ guildId, userId: driver.id });
+		// Kurangi poin secara atomik dengan clamp >= 0 (anti race-condition)
+		const pointData = await Point.findOneAndUpdate(
+			{ guildId, userId: driver.id },
+			[
+				{
+					$set: {
+						totalPoints: {
+							$max: [0, { $subtract: [{ $ifNull: ['$totalPoints', 0] }, jumlah] }],
+						},
+					},
+				},
+			],
+			{ new: true },
+		);
 		if (!pointData)
 			return interaction.editReply(
 				'❌ Driver ini belum memiliki data poin.',
 			);
-
-		pointData.totalPoints -= jumlah;
-		if (pointData.totalPoints < 0) pointData.totalPoints = 0;
-		await pointData.save();
 
 		// Notifikasi ke owner jika pengurangan poin melebihi 10.000
 		if (jumlah >= 5) {

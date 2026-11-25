@@ -82,6 +82,69 @@ module.exports = new Event({
 			const truckyId =
 				driver?.truckyId || userData?.truckyId || 'Tidak Tercatat';
 
+			// ==========================================================
+			// AKTIFKAN ACCOUNT HOLD 90 HARI + AUTO-KICK TRUCKY + EMAIL
+			// ==========================================================
+			const webUrl =
+				process.env.WEB_URL || 'https://transport.nismara.web.id';
+			let holdResult = null;
+
+			try {
+				const holdRes = await fetch(
+					`${webUrl}/api/manage/users/${userId}/hold`,
+					{
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+							Authorization: `Bearer ${process.env.NISMARA_SECRET_API}`,
+						},
+						body: JSON.stringify({
+							reason: 'LEFT_DISCORD',
+							kickFromTrucky: true,
+						}),
+					},
+				);
+				if (holdRes.ok) {
+					holdResult = await holdRes.json();
+					console.log(
+						`⏳ [ACCOUNT HOLD 90D] User ${userId} (${truckyName}) ditempatkan pada Hold 90 Hari:`,
+						holdResult,
+					);
+				} else {
+					const errData = await holdRes.json().catch(() => ({}));
+					console.error(
+						`❌ [ACCOUNT HOLD FAILED] Status ${holdRes.status}:`,
+						errData,
+					);
+				}
+			} catch (apiErr) {
+				console.error('❌ Gagal menghubungi API Account Hold:', apiErr);
+			}
+
+			const deadlineText = holdResult?.purgeScheduledAt
+				? new Date(holdResult.purgeScheduledAt).toLocaleString(
+						'id-ID',
+						{
+							timeZone: 'Asia/Jakarta',
+							day: '2-digit',
+							month: 'long',
+							year: 'numeric',
+						},
+					) + ' WIB'
+				: '90 hari dari sekarang';
+
+			const truckyKickStatus = holdResult?.truckyKick?.skipped
+				? 'Sudah diproses sebelumnya'
+				: holdResult?.truckyKick?.success
+					? '✅ Berhasil dikeluarkan otomatis via Trucky API'
+					: `⚠️ Gagal / Perlu kick manual (${holdResult?.truckyKick?.message || 'cek log'})`;
+
+			const emailStatus = holdResult?.alreadyOnHold
+				? 'Sudah terkirim sebelumnya'
+				: holdResult?.emailSent
+					? '✅ Terkirim ke email user (Resend)'
+					: `⚠️ Tidak terkirim (${holdResult?.emailError || 'tidak ada email'})`;
+
 			// 📢 Embed notifikasi darurat / keselamatan untuk manajer
 			const embed = new EmbedBuilder()
 				.setTitle('🚨 SAFETY ALERT: Driver / Intern Meninggalkan Server!')
@@ -91,8 +154,8 @@ module.exports = new Event({
 				)
 				.setDescription(
 					`⚠️ Anggota dengan status **${statusLabel}** terdeteksi **keluar / meninggalkan server Discord Nismara Transport**.\n\n` +
-						`📌 **Aturan & SOP Nismara:**\n` +
-						`Seluruh Driver dan Anak Magang **wajib berada di dalam server Discord** selama aktif terdaftar. Mohon tim Manajemen segera menindaklanjuti status akun yang bersangkutan di Trucky Company / Discord.`,
+						`📌 **Tindakan Otomatis Sistem (Retensi 90 Hari):**\n` +
+						`Sesuai SOP Nismara (wajib berada di Discord selama menjadi anggota), akun telah ditempatkan pada **Hold 90 Hari** (aset NC/Armada/Garasi dibekukan aman hingga **${deadlineText}** sebelum di-purge otomatis).`,
 				)
 				.addFields(
 					{
@@ -108,6 +171,14 @@ module.exports = new Event({
 					{
 						name: '🚛 Data Trucky',
 						value: `• **Nama:** ${truckyName}\n• **Trucky ID:** \`${truckyId}\``,
+						inline: false,
+					},
+					{
+						name: '⚙️ Status Otomatisasi',
+						value:
+							`• **Hold 90 Hari:** ${holdResult?.success ? `✅ Aktif (Purge: ${deadlineText})` : '❌ Gagal / Perlu cek manual'}\n` +
+							`• **Auto-Kick Trucky:** ${truckyKickStatus}\n` +
+							`• **Notifikasi Email:** ${emailStatus}`,
 						inline: false,
 					},
 				)

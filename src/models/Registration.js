@@ -11,7 +11,8 @@ const registrationSchema = new mongoose.Schema({
 	experience: { type: String, required: true },
 	sumber: { type: String, required: true },
 	status: { type: String, default: 'pending' }, // pending, approved, rejected
-	channelId: { type: String }, // Akan diisi bot setelah ticket dibuat
+	channelId: { type: String }, // Akan diisi bot setelah ticket dibuat (legacy field)
+	discordChannelId: { type: String }, // Sinkronisasi field channel tiket dengan Website
 	createdAt: { type: Date, default: Date.now },
 });
 

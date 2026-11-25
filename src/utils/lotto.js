@@ -18,14 +18,23 @@ function generateWinningNumbers() {
 }
 
 async function drawLotto(client) {
+	let lockedPeriodId = null;
+	let distributionStarted = false;
+
 	try {
 		console.log('🎰 Memulai pengundian Nismara Lotto...');
 
-		const activePeriod = await LottoPeriod.findOne({ status: 'OPEN' });
+		// Atomic state lock: OPEN -> DRAWING (mencegah double draw dari cron + startup recovery)
+		const activePeriod = await LottoPeriod.findOneAndUpdate(
+			{ status: 'OPEN' },
+			{ $set: { status: 'DRAWING' } },
+			{ new: true },
+		);
 		if (!activePeriod) {
-			console.log('❌ Tidak ada Lotto Period yang aktif (OPEN).');
+			console.log('❌ Tidak ada Lotto Period yang aktif (OPEN) atau sedang diproses.');
 			return null;
 		}
+		lockedPeriodId = activePeriod._id;
 
 		// 1. Tentukan nomor pemenang
 		const winningNumbers = generateWinningNumbers();
@@ -46,6 +55,7 @@ async function drawLotto(client) {
 			tier2: [],
 			tier3: [],
 		};
+		const losers = [];
 
 		// 4. Periksa tiket
 		for (const ticket of tickets) {
@@ -57,9 +67,11 @@ async function drawLotto(client) {
 			if (matches === 4) winners.tier1.push(ticket);
 			else if (matches === 3) winners.tier2.push(ticket);
 			else if (matches === 2) winners.tier3.push(ticket);
+			else losers.push(ticket);
 		}
 
 		// 5. Distribusi NC
+		distributionStarted = true;
 		let rolloverPrize = 0;
 
 		const processTier = async (tierWinners, poolAmount, tierName) => {
@@ -101,11 +113,48 @@ async function drawLotto(client) {
 		const t2Prize = await processTier(winners.tier2, tier2Pool, 'Tier 2');
 		const t3Prize = await processTier(winners.tier3, tier3Pool, 'Tier 3');
 
-		// 6. Update periode saat ini (CLOSED)
-		activePeriod.status = 'DRAWN';
-		activePeriod.winningNumbers = winningNumbers;
-		activePeriod.endDate = new Date();
-		await activePeriod.save();
+		// 5b. Sinkronisasi status & prizeWon pada seluruh LottoTicket
+		const ticketOps = [
+			...winners.tier1.map((t) => ({
+				updateOne: {
+					filter: { _id: t._id },
+					update: { $set: { status: 'WIN_TIER_1', prizeWon: t1Prize } },
+				},
+			})),
+			...winners.tier2.map((t) => ({
+				updateOne: {
+					filter: { _id: t._id },
+					update: { $set: { status: 'WIN_TIER_2', prizeWon: t2Prize } },
+				},
+			})),
+			...winners.tier3.map((t) => ({
+				updateOne: {
+					filter: { _id: t._id },
+					update: { $set: { status: 'WIN_TIER_3', prizeWon: t3Prize } },
+				},
+			})),
+			...losers.map((t) => ({
+				updateOne: {
+					filter: { _id: t._id },
+					update: { $set: { status: 'LOSE', prizeWon: 0 } },
+				},
+			})),
+		];
+		if (ticketOps.length > 0) {
+			await LottoTicket.bulkWrite(ticketOps);
+		}
+
+		// 6. Update periode saat ini (DRAWN)
+		await LottoPeriod.updateOne(
+			{ _id: activePeriod._id },
+			{
+				$set: {
+					status: 'DRAWN',
+					winningNumbers,
+					endDate: new Date(),
+				},
+			},
+		);
 
 		// 8. Buka periode baru dengan rollover
 		await LottoPeriod.create({
@@ -178,6 +227,17 @@ async function drawLotto(client) {
 		return embed;
 	} catch (error) {
 		console.error('❌ Terjadi kesalahan saat pengundian Lotto:', error);
+		// Rollback state DRAWING -> OPEN hanya jika gagal sebelum distribusi NC dimulai
+		if (lockedPeriodId && !distributionStarted) {
+			try {
+				await LottoPeriod.updateOne(
+					{ _id: lockedPeriodId, status: 'DRAWING' },
+					{ $set: { status: 'OPEN' } },
+				);
+			} catch (rollbackErr) {
+				console.error('❌ Gagal rollback status LottoPeriod:', rollbackErr);
+			}
+		}
 		return null;
 	}
 }

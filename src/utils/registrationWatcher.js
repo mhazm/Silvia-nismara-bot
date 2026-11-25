@@ -97,6 +97,7 @@ module.exports = async function registrationWatcher(client) {
 				// 3. Simpan Channel ID ke DB agar staff bisa approve lewat web nantinya
 				await Registration.findByIdAndUpdate(data._id, {
 					channelId: channel.id,
+					discordChannelId: channel.id,
 				});
 			} catch (err) {
 				console.error('Gagal membuat ticket otomatis:', err);

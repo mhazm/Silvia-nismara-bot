@@ -16,64 +16,11 @@ module.exports = async function startNismaraPlusWatcher(client) {
 				now.getTime() + 3 * 24 * 60 * 60 * 1000,
 			);
 
-			// 1. Check for expired subscriptions
-			const expiredUsers = await Users.find({
-				'nismaraplus.status': true,
-				'nismaraplus.expiredAt': { $ne: null, $lte: now },
-			});
+			// Catatan: Eksekusi expiry Nismara+ (status: false, pencabutan role Discord, Web Notification & DM)
+			// ditangani terpusat oleh nismara-logistics/app/api/cron/users via userCron.js.
+			// Watcher ini fokus hanya pada pengingat H-3 (notified3d).
 
-			for (const user of expiredUsers) {
-				user.nismaraplus.status = false;
-				user.nismaraplus.notified3d = false;
-				await Users.updateOne(
-					{ _id: user._id },
-					{
-						$set: {
-							'nismaraplus.status': false,
-							'nismaraplus.notified3d': false,
-							'nismaraplus.startedAt': null,
-							'nismaraplus.expiredAt': null,
-						},
-					},
-				);
-
-				if (user.discordId) {
-					try {
-						const discordUser = await client.users.fetch(
-							user.discordId,
-						);
-						if (discordUser) {
-							const embed = new EmbedBuilder()
-								.setTitle('❌ Langganan Nismara+ Berakhir')
-								.setColor('Red')
-								.setDescription(
-									'Masa aktif langganan **Nismara+** kamu telah habis. Terima kasih telah menggunakan layanan Nismara+!',
-								)
-								.setTimestamp();
-							await discordUser.send({ embeds: [embed] });
-						}
-					} catch (err) {
-						if (
-							err.code === 50007 ||
-							err.code === 50278 ||
-							err.code === 50001 ||
-							err.code === 10013
-						) {
-							console.warn(
-								`⚠️ Tidak dapat mengirim DM expired ke user ${user.discordId} (DM ditutup/tidak ada mutual guild/user tidak valid)`,
-							);
-						} else {
-							console.error(
-								`❌ Gagal mengirim DM expired ke user ${user.discordId}:`,
-								err,
-							);
-						}
-					}
-				}
-				console.log(`✅ Nismara+ expired for user ${user.discordId}`);
-			}
-
-			// 2. Reset notified3d jika user memperpanjang langganan (> 3 hari ke depan)
+			// 1. Reset notified3d jika user memperpanjang langganan (> 3 hari ke depan)
 			await Users.updateMany(
 				{
 					'nismaraplus.status': true,
@@ -88,7 +35,7 @@ module.exports = async function startNismaraPlusWatcher(client) {
 				},
 			);
 
-			// 3. Check for 3-day reminders
+			// 2. Check for 3-day reminders (atomic gate on notified3d)
 			const expiringUsers = await Users.find({
 				'nismaraplus.status': true,
 				'nismaraplus.expiredAt': {
@@ -100,11 +47,15 @@ module.exports = async function startNismaraPlusWatcher(client) {
 			});
 
 			for (const user of expiringUsers) {
-				user.nismaraplus.notified3d = true;
-				await Users.updateOne(
-					{ _id: user._id },
+				const lockRes = await Users.updateOne(
+					{
+						_id: user._id,
+						'nismaraplus.status': true,
+						'nismaraplus.notified3d': { $ne: true },
+					},
 					{ $set: { 'nismaraplus.notified3d': true } },
 				);
+				if (lockRes.modifiedCount === 0) continue;
 
 				if (user.discordId) {
 					try {

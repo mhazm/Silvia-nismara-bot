@@ -36,6 +36,29 @@ let mcpTools = [];
 let geminiTools = [];
 let redisClient = null;
 
+// Strict allowlist of MCP tools exposed to Discord Bot (blocks raw MongoDB, local FS, & IDE brain tools)
+const BOT_ALLOWED_MCP_TOOLS = new Set([
+	'search_docs',
+	'get_current_time',
+	'get_users_via_api',
+	'get_articles_via_api',
+	'get_jobs_via_api',
+	'get_points_via_api',
+	'get_economy_via_api',
+	'get_transactions_via_api',
+	'get_market_via_api',
+	'get_fuel_via_api',
+	'get_cargo_via_api',
+	'get_garage_via_api',
+	'get_convoy_via_api',
+	'get_community_goals_via_api',
+	'get_currency_boost_via_api',
+	'get_gallery_via_api',
+	'get_fleet_store_via_api',
+	'get_events_via_api',
+	'get_kb_via_api',
+]);
+
 async function initRedis() {
 	if (redisClient) return;
 	const redisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
@@ -84,7 +107,9 @@ async function initMcpClient() {
 	);
 
 	if (toolsResponse && toolsResponse.tools) {
-		let rawTools = toolsResponse.tools;
+		let rawTools = toolsResponse.tools.filter((t) =>
+			BOT_ALLOWED_MCP_TOOLS.has(t.name),
+		);
 
 		// Taruh search_docs di urutan pertama
 		const searchIndex = rawTools.findIndex((t) => t.name === 'search_docs');
@@ -294,6 +319,18 @@ ATURAN PENTING:
 
 				try {
 					// --- 🔒 TAMBAHKAN SISTEM KEAMANAN (OTORISASI) DI SINI 🔒 ---
+					// 0. Defense-in-depth strict allowlist (blokir tool raw DB / filesystem / brain)
+					if (!BOT_ALLOWED_MCP_TOOLS.has(call.name)) {
+						console.warn(
+							`[SECURITY ALERT] Tool di luar allowlist dicoba dipanggil: ${call.name} (Pelaku: ${discordId})`,
+						);
+						throw new Error(
+							`Akses Ditolak! Tool '${call.name}' tidak diizinkan digunakan melalui Discord Bot.`,
+						);
+					}
+
+					const toolArgs = { ...(call.args || {}) };
+
 					// 1. Pengecekan Guest (Belum terdaftar)
 					if (!userData) {
 						const internalTools = [
@@ -331,19 +368,33 @@ ATURAN PENTING:
 
 					if (
 						privateTools.includes(call.name) &&
-						call.args.discordId &&
-						call.args.discordId !== discordId
+						toolArgs.discordId &&
+						toolArgs.discordId !== discordId
 					) {
 						if (!isManager) {
 							console.warn(
-								`[SECURITY ALERT] Akses Ditolak! Seseorang mencoba mengakses data orang lain! (Pelaku: ${discordId}, Target: ${call.args.discordId})`,
+								`[SECURITY ALERT] Akses Ditolak! Seseorang mencoba mengakses data orang lain! (Pelaku: ${discordId}, Target: ${toolArgs.discordId})`,
 							);
 							throw new Error(
 								`Akses Ditolak! Kamu (Natasya) tidak diizinkan untuk melihat data privasi ini milik pengguna lain karena pengguna (ID: ${discordId}) bukan merupakan Manajer. Tolong beri tahu pengguna bahwa ini melanggar aturan privasi Nismara.`,
 							);
 						} else {
 							console.log(
-								`[SECURITY] Manajer (ID: ${discordId}) mengakses data milik (ID: ${call.args.discordId})`,
+								`[SECURITY] Manajer (ID: ${discordId}) mengakses data milik (ID: ${toolArgs.discordId})`,
+							);
+						}
+					}
+
+					// 3. Pengecekan Level Akses Knowledge Base (KB)
+					if (call.name === 'get_kb_via_api') {
+						if (!userData) {
+							toolArgs.accessLevel = 'public';
+						} else if (!isManager && toolArgs.accessLevel === 'manager') {
+							console.warn(
+								`[SECURITY ALERT] Non-manager mencoba akses KB manager! (Pelaku: ${discordId})`,
+							);
+							throw new Error(
+								'Akses Ditolak! Dokumen Knowledge Base level Manager hanya dapat diakses oleh Manajer Nismara Transport.',
 							);
 						}
 					}
@@ -351,16 +402,62 @@ ATURAN PENTING:
 
 					// Execute tool via MCP
 					const { z } = require('zod');
-					const toolResult = await mcpClient.request(
+					let toolResult = await mcpClient.request(
 						{
 							method: 'tools/call',
 							params: {
 								name: call.name,
-								arguments: call.args,
+								arguments: toolArgs,
 							},
 						},
 						z.any(),
 					);
+
+					// Post-filter hasil get_kb_via_api agar slug/list tidak membocorkan artikel non-publik / manager
+					if (
+						call.name === 'get_kb_via_api' &&
+						!isManager &&
+						toolResult &&
+						Array.isArray(toolResult.content)
+					) {
+						const allowedLevels = !userData
+							? new Set(['public', undefined, null])
+							: new Set(['public', 'driver', undefined, null]);
+
+						toolResult = {
+							...toolResult,
+							content: toolResult.content.map((item) => {
+								if (item?.type !== 'text' || typeof item.text !== 'string') {
+									return item;
+								}
+								try {
+									const parsed = JSON.parse(item.text);
+									if (parsed.article && !allowedLevels.has(parsed.article.accessLevel)) {
+										return {
+											...item,
+											text: JSON.stringify({
+												error: 'Akses Ditolak! Artikel KB ini tidak tersedia untuk level akses Anda.',
+											}),
+										};
+									}
+									if (Array.isArray(parsed.articles)) {
+										parsed.articles = parsed.articles.filter((a) =>
+											allowedLevels.has(a.accessLevel),
+										);
+										parsed.totalArticles = parsed.articles.length;
+									}
+									if (Array.isArray(parsed.categories)) {
+										parsed.categories = parsed.categories.filter((c) =>
+											allowedLevels.has(c.accessLevel),
+										);
+									}
+									return { ...item, text: JSON.stringify(parsed) };
+								} catch {
+									return item;
+								}
+							}),
+						};
+					}
 
 					functionResponses.push({
 						functionResponse: {

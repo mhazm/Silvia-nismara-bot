@@ -27,7 +27,7 @@ module.exports = new Event({
 			const embed = message.embeds[0];
 
 			// =========================
-			// VALIDASI EMBED TITLE (FIXED LOGIC)
+			// VALIDASI EMBED TITLE
 			// =========================
 			if (!embed.title) return;
 			const isMemberLeft = embed.title.includes('Member Left');
@@ -70,40 +70,48 @@ module.exports = new Event({
 			const userId = driver.userId;
 
 			// ============================================
-			// EKSEKUSI PURGE LENGKAP VIA WEB API
+			// EKSEKUSI ACCOUNT HOLD 90 HARI VIA WEB API
+			// (Data ditahan & dibekukan 90 hari + email Resend; purge otomatis setelah 90 hari)
 			// ============================================
 			const webUrl =
 				process.env.WEB_URL || 'https://transport.nismara.web.id';
-			let purgeDetails = null;
+			let holdDetails = null;
 
 			try {
-				const purgeResponse = await fetch(
-					`${webUrl}/api/manage/users/${userId}/purge`,
+				const holdResponse = await fetch(
+					`${webUrl}/api/manage/users/${userId}/hold`,
 					{
-						method: 'DELETE',
+						method: 'POST',
 						headers: {
+							'Content-Type': 'application/json',
 							Authorization: `Bearer ${process.env.NISMARA_SECRET_API}`,
 						},
+						body: JSON.stringify({
+							reason: isMemberKicked
+								? 'KICKED_TRUCKY'
+								: 'LEFT_TRUCKY',
+							kickFromTrucky: false,
+						}),
 					},
 				);
 
-				if (purgeResponse.ok) {
-					purgeDetails = await purgeResponse.json();
+				if (holdResponse.ok) {
+					holdDetails = await holdResponse.json();
 					console.log(
-						`✅ [PURGE SUCCESS] User ${userId} (${driver.truckyName}) berhasil di-purge total:`,
-						purgeDetails,
+						`⏳ [HOLD 90D SUCCESS] User ${userId} (${driver.truckyName}) ditempatkan pada Hold 90 Hari:`,
+						holdDetails,
 					);
 				} else {
-					const errData = await purgeResponse
+					const errData = await holdResponse
 						.json()
 						.catch(() => ({}));
 					console.error(
-						`❌ [PURGE FAILED] Status ${purgeResponse.status}:`,
+						`❌ [HOLD 90D FAILED] Status ${holdResponse.status}:`,
 						errData,
 					);
 				}
 			} catch (apiErr) {
-				console.error('❌ Gagal menghubungi API Purge:', apiErr);
+				console.error('❌ Gagal menghubungi API Hold:', apiErr);
 			}
 
 			// =========================
@@ -128,6 +136,15 @@ module.exports = new Event({
 				}
 			}
 
+			// Jika sudah ditempatkan dalam status Hold sebelumnya (mis. dipicu keluar Discord / webhook langsung),
+			// hindari spam embed notifikasi ganda ke channel manajer.
+			if (holdDetails?.alreadyOnHold) {
+				console.log(
+					`ℹ️ User ${userId} sudah dalam status Hold 90 Hari, melewati notifikasi duplikat.`,
+				);
+				return;
+			}
+
 			// =========================
 			// NOTIFIKASI KE MANAJEMEN
 			// =========================
@@ -145,16 +162,28 @@ module.exports = new Event({
 			const managerRoles = settings.roles?.manager || [];
 			const mentions = managerRoles.map((id) => `<@&${id}>`).join(' ');
 
+			const deadlineText = holdDetails?.purgeScheduledAt
+				? new Date(holdDetails.purgeScheduledAt).toLocaleString(
+						'id-ID',
+						{
+							timeZone: 'Asia/Jakarta',
+							day: '2-digit',
+							month: 'long',
+							year: 'numeric',
+						},
+					) + ' WIB'
+				: '90 hari dari sekarang';
+
 			const notifyEmbed = new EmbedBuilder()
 				.setTitle(
-					`🚪 Driver ${actionType === 'Kicked' ? 'Dikeluarkan (Kicked)' : 'Keluar (Left)'} dari Trucky`,
+					`⏳ Driver ${actionType === 'Kicked' ? 'Dikeluarkan (Kicked)' : 'Keluar (Left)'} dari Trucky — Hold 90 Hari`,
 				)
-				.setColor(actionType === 'Kicked' ? 'DarkRed' : 'Red')
+				.setColor(actionType === 'Kicked' ? 'DarkOrange' : 'Orange')
 				.setDescription(
 					`Driver terdeteksi **${actionType === 'Kicked' ? 'dikeluarkan' : 'keluar'} dari Trucky Company**.\n` +
-						(purgeDetails?.success
-							? '✅ **Pembersihan Total:** Seluruh data akun, armada truk, slot garasi, transaksi, dan riwayat di web telah dimusnahkan tanpa sisa.'
-							: '⚠️ **Catatan:** Role Discord dicabut. Verifikasi pembersihan data web secara manual jika API tidak merespons.'),
+						(holdDetails?.success
+							? `⏳ **Retensi Data 90 Hari Aktif:** Seluruh data akun (NC, XP, armada, garasi) dibekukan aman hingga **${deadlineText}** sebelum dihapus permanen otomatis.`
+							: '⚠️ **Catatan:** Role Discord dicabut. Verifikasi status Hold data web secara manual jika API tidak merespons.'),
 				)
 				.addFields(
 					{
@@ -173,9 +202,9 @@ module.exports = new Event({
 						inline: true,
 					},
 					{
-						name: '🗑️ Status Purge Web',
-						value: purgeDetails?.success
-							? `Tuntas (${purgeDetails.ownedFleetsDeleted || 0} Armada dihapus, ${purgeDetails.mediaFilesDeleted || 0} File media R2 dibersihkan)`
+						name: '⏳ Status Retensi & Email',
+						value: holdDetails?.success
+							? `• **Hold 90 Hari:** Aktif (Purge otomatis: ${deadlineText})\n• **Email Pemberitahuan:** ${holdDetails.emailSent ? '✅ Terkirim (Resend)' : `⚠️ Tidak terkirim (${holdDetails.emailError || 'tidak ada email'})`}`
 							: 'Gagal / Perlu cek manual',
 						inline: false,
 					},

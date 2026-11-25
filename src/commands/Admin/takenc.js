@@ -87,28 +87,23 @@ module.exports = new ApplicationCommand({
 			);
 		}
 
-		let currency = await Currency.findOne({ guildId, userId: target.id });
+		// Atomic Gate deduction (anti race-condition & double-spend)
+		const currency = await Currency.findOneAndUpdate(
+			{ guildId, userId: target.id, totalNC: { $gte: amount } },
+			{ $inc: { totalNC: -amount } },
+			{ new: true },
+		);
+
 		if (!currency) {
-			return interaction.reply({
-				content: '❌ User ini belum memiliki N¢.',
-				ephemeral: true,
+			return interaction.editReply({
+				content: '❌ N¢ user tidak mencukupi atau user belum memiliki N¢!',
 			});
 		}
-
-		if (currency.totalNC < amount) {
-			return interaction.reply({
-				content: '❌ N¢ user tidak mencukupi!',
-				ephemeral: true,
-			});
-		}
-
-		currency.totalNC -= amount;
-		await currency.save();
 
 		await CurrencyHistory.create({
 			guildId,
 			userId: target.id,
-			amount: -amount,
+			amount: Math.abs(amount),
 			managerId: interaction.user.id,
 			reason,
 			type: 'spend',

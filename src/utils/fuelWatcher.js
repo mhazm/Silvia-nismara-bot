@@ -1,6 +1,6 @@
 module.exports = async function startFuelWatcher(client) {
 	console.log('🔄 Fuel Watcher started...');
-	const url = process.env.WEB_URL;
+	const url = process.env.WEB_URL || 'https://transport.nismara.web.id';
 
 	const updateFuelPrices = async () => {
 		try {

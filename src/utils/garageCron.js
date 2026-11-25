@@ -1,6 +1,6 @@
 module.exports = async function startGarageWatcher(client) {
 	console.log('🔄 Garage Watcher started...');
-	const url = process.env.WEB_URL;
+	const url = process.env.WEB_URL || 'https://transport.nismara.web.id';
 
 	const checkGarageMaintenance = async () => {
 		try {
