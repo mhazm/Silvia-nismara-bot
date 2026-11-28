@@ -243,6 +243,7 @@ async function updateDatabase(context, client) {
 				jobStatus: 'COMPLETED',
 				distanceKm: job.driven_distance_km ?? 0,
 				durationSeconds: job.real_driving_time_seconds ?? 0,
+				fuelUsedL: Math.round(Number(job.fuel_used_l || 0) * 10) / 10,
 				revenue: rewardTotal ?? 0,
 				damage: {
 					vehicle: job.vehicle_damage ?? 0,

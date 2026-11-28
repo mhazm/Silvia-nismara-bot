@@ -73,6 +73,7 @@ const jobHistorySchema = new mongoose.Schema(
 		plannedDistanceKm: Number,
 		distanceKm: Number,
 		durationSeconds: Number,
+		fuelUsedL: { type: Number, default: 0 },
 		revenue: Number,
 		startedAt: Date,
 		completedAt: Date,
