@@ -8,6 +8,7 @@ const ApplicationCommand = require('../../structure/ApplicationCommand');
 const DiscordBot = require('../../client/DiscordBot');
 const DriverRegistry = require('../../models/driverlink.js');
 const GuildSettings = require('../../models/guildsetting.js');
+const Users = require('../../models/Users.js');
 
 function normalize(str) {
 	return str.trim().toLowerCase();
@@ -114,6 +115,14 @@ module.exports = new ApplicationCommand({
 				userId: targetUser.id,
 			});
 			if (exists) {
+				const existingUser = await Users.findOne({
+					$or: [{ discordId: targetUser.id }, { id: targetUser.id }],
+				});
+				if (existingUser?.accountHold?.status === true) {
+					return interaction.editReply(
+						'⚠️ User ini masih memiliki data driver dalam status **Hold 90 Hari**. Pulihkan akunnya melalui panel **Account Hold** di dashboard website agar seluruh data lamanya kembali aktif.',
+					);
+				}
 				return interaction.editReply(
 					'⚠️ User ini sudah terdaftar sebagai driver.',
 				);
@@ -138,13 +147,38 @@ module.exports = new ApplicationCommand({
 				);
 			}
 
-			// Simpan ke database
+			// Simpan ke database driverlinks
 			await DriverRegistry.create({
 				guildId,
 				userId: targetUser.id,
 				truckyName: driver.name,
 				truckyId: driver.id,
 			});
+
+			// Cek apakah user sudah ada di koleksi users (website); jika ada langsung sinkronkan isDriver = true
+			const existingWebUser = await Users.findOne({
+				$or: [{ discordId: targetUser.id }, { id: targetUser.id }],
+			});
+			let webSyncStatus = 'Belum pernah login web (otomatis aktif saat login pertama)';
+			if (existingWebUser) {
+				const roleName =
+					driver.role && typeof driver.role === 'object'
+						? driver.role.name
+						: driver.role || null;
+				const userUpdate = {
+					discordId: targetUser.id,
+					truckyId: String(driver.id),
+					isDriver: true,
+				};
+				if (roleName) userUpdate.truckyRole = String(roleName);
+				if (driver.steam_id) userUpdate.steamId = String(driver.steam_id);
+
+				await Users.updateOne(
+					{ _id: existingWebUser._id },
+					{ $set: userUpdate },
+				);
+				webSyncStatus = '✅ Ditemukan di website & status driver langsung aktif';
+			}
 
 			const magangRoles = settings.roles?.magang || [];
 			if (magangRoles.length > 0) {
@@ -184,6 +218,11 @@ module.exports = new ApplicationCommand({
 						name: 'Trucky ID',
 						value: String(driver.id),
 						inline: true,
+					},
+					{
+						name: 'Sinkronisasi Akun Web',
+						value: webSyncStatus,
+						inline: false,
 					},
 				)
 				.setTimestamp();

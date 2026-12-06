@@ -6,6 +6,7 @@ const DiscordBot = require('../../client/DiscordBot');
 const ApplicationCommand = require('../../structure/ApplicationCommand');
 const DriverRegistry = require('../../models/driverlink.js');
 const GuildSettings = require('../../models/guildsetting.js');
+const Users = require('../../models/Users.js');
 
 module.exports = new ApplicationCommand({
 	command: {
@@ -64,8 +65,13 @@ module.exports = new ApplicationCommand({
 				return interaction.editReply('⚠️ User ini belum terdaftar.');
 			}
 
+			await Users.updateOne(
+				{ $or: [{ discordId: user.id }, { id: user.id }] },
+				{ $set: { isDriver: false } },
+			);
+
 			return interaction.editReply(
-				`✅ Driver **${user.username}** berhasil dihapus.`,
+				`✅ Driver **${user.username}** berhasil dihapus dan status driver di website dinonaktifkan.`,
 			);
 		} catch (err) {
 			console.error(err);

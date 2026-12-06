@@ -43,8 +43,8 @@ module.exports = new Event({
 				userData?.truckyRole?.toLowerCase() === 'intern' ||
 				userData?.truckyRole?.toLowerCase() === 'magang';
 
-			// Jika bukan Driver dan bukan Anak Magang, abaikan (guest biasa)
-			if (!hasDriverRole && !hasMagangRole && !driver && !userData) {
+			// Jika bukan Driver dan bukan Anak Magang (hanya guest biasa yang pernah login web), abaikan
+			if (!hasDriverRole && !hasMagangRole && !driver) {
 				return;
 			}
 

@@ -176,14 +176,14 @@ module.exports = new Event({
 
 			const notifyEmbed = new EmbedBuilder()
 				.setTitle(
-					`⏳ Driver ${actionType === 'Kicked' ? 'Dikeluarkan (Kicked)' : 'Keluar (Left)'} dari Trucky — Hold 90 Hari`,
+					`⏳ Driver ${actionType === 'Kicked' ? 'Dikeluarkan' : 'Keluar'} dari Nismara Transport (Hold 90 Hari)`,
 				)
 				.setColor(actionType === 'Kicked' ? 'DarkOrange' : 'Orange')
 				.setDescription(
-					`Driver terdeteksi **${actionType === 'Kicked' ? 'dikeluarkan' : 'keluar'} dari Trucky Company**.\n` +
+					`Driver tercatat **${actionType === 'Kicked' ? 'dikeluarkan' : 'keluar'} dari daftar driver Nismara Transport di Trucky**.\n` +
 						(holdDetails?.success
-							? `⏳ **Retensi Data 90 Hari Aktif:** Seluruh data akun (NC, XP, armada, garasi) dibekukan aman hingga **${deadlineText}** sebelum dihapus permanen otomatis.`
-							: '⚠️ **Catatan:** Role Discord dicabut. Verifikasi status Hold data web secara manual jika API tidak merespons.'),
+							? `⏳ **Retensi Data 90 Hari Aktif:** Saldo NC, XP, armada, dan garasi disimpan hingga **${deadlineText}** sebelum dihapus otomatis.`
+							: '⚠️ **Catatan:** Role Discord sudah dilepas. Periksa status Hold di web secara manual jika API tidak merespons.'),
 				)
 				.addFields(
 					{
