@@ -6,6 +6,17 @@ Format berkas ini mengacu pada [Keep a Changelog](https://keepachangelog.com/id/
 
 ---
 
+## [1.5.1] - 2026-12-06
+
+### Added
+- **Bonus Driving Score Grade A & Grade S untuk Special Contract:**
+  - Menambahkan field konfigurasi opsional `enableDrivingScoreBonus`, `gradeABonusPercent` (default `10%`), dan `gradeSBonusPercent` (default `20%`) pada model `src/models/contract.js`.
+  - Menghitung tambahan bonus NC berbasis **Driving Score** pada `RewardCalculator.js` (dengan syarat **100% Real Miles**), menyimpannya pada `JobHistory` (`DatabaseUpdater.js`), serta menampilkan rincian bonus dan aturan pada embed pengumuman/laporan Discord (`onMessageCreate.js`, `contractWatcher.js`).
+- **Sinkronisasi `fuelUsedL` Tingkat Atas pada `JobHistory`:**
+  - Menyimpan field `fuelUsedL` di level dokumen utama `jobhistories` untuk keselarasan penuh dengan Nismara Tracker.
+
+---
+
 ## [1.5.0] - 2026-11-25
 
 ### Added
