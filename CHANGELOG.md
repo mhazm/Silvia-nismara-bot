@@ -6,6 +6,22 @@ Format berkas ini mengacu pada [Keep a Changelog](https://keepachangelog.com/id/
 
 ---
 
+## [1.6.0] - 2026-12-07
+
+### Added
+- **Sinkronisasi Status Driver Web & Pengaman Account Hold 90 Hari (`/registerdriver`, `/unregisterdriver`):**
+  - Menyelaraskan status `isDriver`, `truckyId`, `truckyRole`, dan `steamId` pada koleksi `users` website secara langsung saat staff menjalankan `/registerdriver` maupun `/unregisterdriver`.
+  - Menambahkan peringatan otomatis pada `/registerdriver` apabila driver target masih berada dalam status **Hold 90 Hari** agar staff memulihkan data lamanya melalui panel Account Hold di dashboard web.
+
+### Fixed
+- **Auto-Merge Duplikat Pengiriman Trucky & Akurasi Pembatalan (`onDetectStartJob.js`, `onJobCanceled.js`, `jobHistory.js`):**
+  - Menambahkan deteksi otomatis duplikat `jobId` dari Trucky saat driver terputus koneksi atau melanjutkan perjalanan jarak jauh lintas hari (tanpa batas 24 jam) berdasarkan kecocokan game, kota/perusahaan asal-tujuan, dan kargo/rute bus; nomor pengiriman baru otomatis disambungkan ke catatan lama (`previousJobIds`, `reconnectCount`) tanpa penalti 5 poin palsu.
+  - Memperbaiki handler pembatalan `onJobCanceled.js` agar mencocokkan `jobId` yang benar-benar dibatalkan di dalam game sehingga pembatalan asli tetap diproses dan dikenai penalti secara adil.
+- **Filter Guest Non-Driver saat Keluar Discord & Penyempurnaan Teks Notifikasi (`guildMemberRemove.js`, `truckyMemberLeft.js`):**
+  - Mengabaikan pengguna tamu biasa (non-driver/non-magang) yang hanya pernah login web saat keluar dari server Discord, serta merapikan teks embed notifikasi Hold 90 Hari.
+
+---
+
 ## [1.5.1] - 2026-12-06
 
 ### Added
