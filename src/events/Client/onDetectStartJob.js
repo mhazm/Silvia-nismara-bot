@@ -140,7 +140,25 @@ module.exports = new Event({
 				return;
 			}
 
-			// Cek apakah ada job ongoing lain untuk driver ini
+			// Cek terlebih dahulu apakah jobId ini sudah ada (atau sudah pernah digabung sebagai previousJobIds)
+			const alreadyExists = await JobHistory.findOne({
+				guildId,
+				gameId: gameId,
+				driverId: discordId,
+				$or: [{ jobId }, { previousJobIds: jobId }],
+			});
+
+			if (alreadyExists) {
+				console.log(`[JOB START IGNORED] Job ${jobId} already exists`);
+				return;
+			}
+
+			const isCoach = isCoachJob(job);
+			const jobCategory = isCoach ? 'coach' : 'truck';
+			const mappedStops = mapJobStops(job.stops);
+			const totalPassengers = calcTotalPassengers(mappedStops);
+
+			// Cek apakah ada job ongoing lain untuk driver ini di game yang sama
 			const existingJob = await JobHistory.findOne({
 				guildId,
 				driverId: discordId,
@@ -149,10 +167,77 @@ module.exports = new Event({
 			});
 
 			if (existingJob && existingJob.jobId !== jobId) {
+				// Auto-deteksi duplikat job akibat bug reconnect Trucky (tanpa batas 24 jam agar rute multi-hari tetap aman)
+				if (isSameOngoingJob(existingJob, job, jobCategory)) {
+					const oldJobId = existingJob.jobId;
+					const mergedJob = await JobHistory.findOneAndUpdate(
+						{
+							_id: existingJob._id,
+							jobStatus: 'ONGOING',
+							jobId: oldJobId,
+						},
+						{
+							$set: {
+								jobId: jobId,
+								gameMode: (
+									job.game_mode ||
+									existingJob.gameMode ||
+									'sp'
+								).toLowerCase(),
+								...(isCoach && mappedStops.length > 0
+									? { stops: mappedStops, totalPassengers }
+									: {}),
+							},
+							$addToSet: { previousJobIds: oldJobId },
+							$inc: { reconnectCount: 1 },
+						},
+						{ new: true },
+					);
+
+					if (mergedJob) {
+						console.log(
+							`🔄 [JOB RECONNECT MERGED] ${truckyName}: #${oldJobId} -> #${jobId} (${job.source_city_name} -> ${job.destination_city_name}, reconnect #${mergedJob.reconnectCount})`,
+						);
+
+						const reconnectEmbed = new EmbedBuilder()
+							.setTitle(
+								`${isCoach ? '🚌' : '🚛'} Pengiriman Disambung Otomatis - Job #${jobId}`,
+							)
+							.setColor('#3B82F6')
+							.setDescription(
+								`Kami mendeteksi pengiriman Anda sebelumnya (**#${oldJobId}**) berlanjut dengan ID baru (**#${jobId}**) pada rute dan muatan yang sama.\n\n` +
+									`Data pengiriman langsung disambung otomatis **tanpa penalti pembatalan**. Selamat melanjutkan perjalanan!`,
+							)
+							.addFields(
+								{
+									name: '🗺️ Rute',
+									value: `${job.source_city_name || existingJob.sourceCity || '-'} → ${job.destination_city_name || existingJob.destinationCity || '-'}`,
+									inline: true,
+								},
+								{
+									name: isCoach ? '🚌 Layanan' : '🧾 Kargo',
+									value: isCoach
+										? marketType || 'Coach Job'
+										: job.cargo_name || existingJob.cargoName || '-',
+									inline: true,
+								},
+							)
+							.setTimestamp();
+
+						__client__.users
+							.send(discordId, { embeds: [reconnectEmbed] })
+							.catch(() => {});
+
+						return;
+					}
+				}
+
+				// Jika rute / kargo berbeda, jalankan aturan pembatalan & penalti normal
 				// Atomic cancel + penalty gate (mencegah double penalty jika onJobCanceled terpanggil bersamaan)
 				const canceledJob = await JobHistory.findOneAndUpdate(
 					{
 						_id: existingJob._id,
+						jobStatus: 'ONGOING',
 						cancelPenaltyApplied: { $ne: true },
 					},
 					{
@@ -189,23 +274,6 @@ module.exports = new Event({
 				}
 			}
 
-			// Cek apakah job sudah ada di history
-			const alreadyExists = await JobHistory.findOne({
-				guildId,
-				jobId,
-				gameId: gameId,
-				driverId: discordId,
-			});
-
-			if (alreadyExists) {
-				console.log(`[JOB START IGNORED] Job ${jobId} already exists`);
-				return;
-			}
-
-			const isCoach = isCoachJob(job);
-			const jobCategory = isCoach ? 'coach' : 'truck';
-			const mappedStops = mapJobStops(job.stops);
-			const totalPassengers = calcTotalPassengers(mappedStops);
 			const cargoLookupId = isCoach
 				? getCoachCargoKey(job)
 				: job.cargo_id;
@@ -557,4 +625,46 @@ function formatMarketType(type) {
 		.split('_')
 		.map((w) => w.charAt(0).toUpperCase() + w.slice(1)) // ["External", "Market"]
 		.join(' ');
+}
+
+function normField(val) {
+	return String(val || '')
+		.trim()
+		.toLowerCase();
+}
+
+function isSameOngoingJob(existingJob, incomingJob, incomingCategory) {
+	if (!existingJob || !incomingJob) return false;
+
+	const existingCategory =
+		existingJob.jobCategory ||
+		(normField(existingJob.marketType).startsWith('bus') ? 'coach' : 'truck');
+
+	if (existingCategory !== incomingCategory) return false;
+
+	const oldSrc = normField(existingJob.sourceCity);
+	const oldDst = normField(existingJob.destinationCity);
+	const newSrc = normField(incomingJob.source_city_name);
+	const newDst = normField(incomingJob.destination_city_name);
+
+	if (!oldSrc || !oldDst || !newSrc || !newDst) return false;
+	if (oldSrc !== newSrc || oldDst !== newDst) return false;
+
+	if (incomingCategory === 'coach') {
+		return true;
+	}
+
+	const oldCargo = normField(existingJob.cargoName);
+	const newCargo = normField(incomingJob.cargo_name);
+	if (!oldCargo || !newCargo || oldCargo !== newCargo) return false;
+
+	const oldSrcComp = normField(existingJob.sourceCompany);
+	const newSrcComp = normField(incomingJob.source_company_name);
+	if (oldSrcComp && newSrcComp && oldSrcComp !== newSrcComp) return false;
+
+	const oldDstComp = normField(existingJob.destinationCompany);
+	const newDstComp = normField(incomingJob.destination_company_name);
+	if (oldDstComp && newDstComp && oldDstComp !== newDstComp) return false;
+
+	return true;
 }

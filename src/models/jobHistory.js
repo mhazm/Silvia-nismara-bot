@@ -193,6 +193,15 @@ const jobHistorySchema = new mongoose.Schema(
 		},
 
 		isSpecialContract: { type: Boolean, default: false },
+		previousJobIds: {
+			type: [String],
+			default: [],
+			index: true,
+		},
+		reconnectCount: {
+			type: Number,
+			default: 0,
+		},
 		cancelPenaltyApplied: {
 			type: Boolean,
 			default: false,

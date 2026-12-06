@@ -85,20 +85,20 @@ module.exports = new Event({
 			const PENALTY_POINTS = 5;
 
 			/* =========================
-			   FIND PREVIOUS ONGOING JOB
-			   (MODEL-AWARE)
+			   FIND TARGET ONGOING JOB
+			   Cocokkan langsung jobId yang dibatalkan di Trucky
+			   (termasuk jika sebelumnya pernah berganti ID karena reconnect)
 			========================= */
-			const previousJob = await JobHistory.findOne({
+			const targetJob = await JobHistory.findOne({
 				guildId,
 				driverId: discordId,
-				truckyId,
 				jobStatus: 'ONGOING',
-				cancelPenaltyApplied: false,
-				jobId: { $ne: jobId },
+				cancelPenaltyApplied: { $ne: true },
+				$or: [{ jobId }, { previousJobIds: jobId }],
 			});
 
-			if (!previousJob) {
-				console.log(`ℹ️ No ongoing job to cancel for ${truckyName}`);
+			if (!targetJob) {
+				console.log(`ℹ️ No ongoing job #${jobId} to cancel for ${truckyName}`);
 				return;
 			}
 
@@ -108,15 +108,18 @@ module.exports = new Event({
 			========================= */
 			const updatedJob = await JobHistory.findOneAndUpdate(
 				{
-					_id: previousJob._id,
-					cancelPenaltyApplied: false,
+					_id: targetJob._id,
+					jobStatus: 'ONGOING',
+					cancelPenaltyApplied: { $ne: true },
 				},
 				{
-					jobStatus: 'CANCELED',
-					completedAt: new Date(),
-					error: 'START_NEW_JOB',
-					cancelPenaltyApplied: true,
-					status: 'completed',
+					$set: {
+						jobStatus: 'CANCELED',
+						completedAt: new Date(),
+						error: 'JOB_CANCELED',
+						cancelPenaltyApplied: true,
+						status: 'completed',
+					},
 				},
 				{ new: true },
 			);
@@ -143,7 +146,7 @@ module.exports = new Event({
 				type: 'penalty',
 				points: PENALTY_POINTS,
 				jobId: updatedJob.jobId,
-				reason: `Cancel Job Penalty: Started new job (#${jobId}) before completing previous job (#${updatedJob.jobId})`,
+				reason: `Penalti Pembatalan Pengiriman: Pengiriman #${updatedJob.jobId} dibatalkan sebelum diselesaikan.`,
 			});
 
 			console.log(
