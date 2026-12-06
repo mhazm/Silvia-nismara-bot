@@ -30,6 +30,12 @@ const contractSchema = new mongoose.Schema(
 			default: 'all',
 		},
 		minPassengers: { type: Number, default: 0 },
+		drivingScoreBonus: {
+			enabled: { type: Boolean, default: true },
+			gradeABonus: { type: Number, default: 0.1 },
+			gradeSBonus: { type: Number, default: 0.2 },
+			requireRealMiles: { type: Boolean, default: true },
+		},
 		channelId: { type: String }, // optional channel ID for contract announcements
 		imageUrl: { type: String }, // optional image URL for the contract banner
 		gameId: { type: String }, // '1' for ETS2, '2' for ATS

@@ -97,12 +97,22 @@ module.exports = new Event({
 							value: `+${reward.base} N¢`,
 							inline: true,
 						});
-					if (reward.special > 0)
+					if (reward.special > 0) {
+						let scLogVal = `+${reward.special} N¢`;
+						if (
+							context.specialContractMeta?.appliedGrade &&
+							context.specialContractMeta.extraMultiplier > 0
+						) {
+							scLogVal += ` (2x + ${Math.round(context.specialContractMeta.extraMultiplier * 100)}% Grade ${context.specialContractMeta.appliedGrade})`;
+						} else if (context.specialContractMeta?.forfeitedByRaceMiles) {
+							scLogVal += ` (2x • Grade ${context.specialContractMeta.forfeitedGrade} hangus: Race Miles)`;
+						}
 						ncField.push({
 							name: '⭐ Special Contract NC Earned',
-							value: `+${reward.special} N¢`,
+							value: scLogVal,
 							inline: true,
 						});
+					}
 					if (reward.hardcore > 0)
 						ncField.push({
 							name: '🔥 Hardcore Bonus Earned',
@@ -238,10 +248,23 @@ module.exports = new Event({
 				rewardLines.push(
 					`• Base NC: \`+${reward.base.toLocaleString('id-ID')} N¢\``,
 				);
-			if (reward.special > 0)
+			if (reward.special > 0) {
+				let scSuffix = '';
+				if (
+					context.specialContractMeta?.appliedGrade &&
+					context.specialContractMeta.extraMultiplier > 0
+				) {
+					const extraPct = Math.round(
+						context.specialContractMeta.extraMultiplier * 100,
+					);
+					scSuffix = ` (2x + ${extraPct}% Grade ${context.specialContractMeta.appliedGrade})`;
+				} else if (context.specialContractMeta?.forfeitedByRaceMiles) {
+					scSuffix = ` (Extra Grade ${context.specialContractMeta.forfeitedGrade} tidak aktif: Race Miles)`;
+				}
 				rewardLines.push(
-					`• Special Contract: \`+${reward.special.toLocaleString('id-ID')} N¢\``,
+					`• Special Contract${scSuffix}: \`+${reward.special.toLocaleString('id-ID')} N¢\``,
 				);
+			}
 			if (reward.hardcore > 0)
 				rewardLines.push(
 					`• Hardcore Bonus: \`+${reward.hardcore.toLocaleString('id-ID')} N¢\``,

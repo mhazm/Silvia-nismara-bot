@@ -36,6 +36,7 @@ async function updateDatabase(context, client) {
 		marketFuelPricePerL,
 		maintenancePenaltyAmount,
 		isSpecialContract,
+		specialContractMeta,
 		eventBoostMeta,
 	} = context;
 
@@ -55,15 +56,27 @@ async function updateDatabase(context, client) {
 	const historyRecords = [];
 
 	if (reward.base > 0 || reward.special > 0) {
+		let primaryReason = `Standard Job #${jobId}`;
+		if (isSpecialContract) {
+			if (
+				specialContractMeta?.appliedGrade &&
+				specialContractMeta.extraMultiplier > 0
+			) {
+				const extraPct = Math.round(specialContractMeta.extraMultiplier * 100);
+				primaryReason = `Special Contract (2x + ${extraPct}% Grade ${specialContractMeta.appliedGrade}) - Job #${jobId}`;
+			} else if (specialContractMeta?.forfeitedByRaceMiles) {
+				primaryReason = `Special Contract (2x, Extra Grade ${specialContractMeta.forfeitedGrade} hangus: Race Miles) - Job #${jobId}`;
+			} else {
+				primaryReason = `Special Contract Job #${jobId}`;
+			}
+		}
 		historyRecords.push({
 			guildId,
 			userId: discordId,
 			amount: isSpecialContract ? reward.special : reward.base,
 			managerId: client.user.id,
 			type: 'earn',
-			reason: isSpecialContract
-				? `Special Contract Job #${jobId}`
-				: `Standard Job #${jobId}`,
+			reason: primaryReason,
 		});
 	}
 	if (reward.hardcore > 0) {

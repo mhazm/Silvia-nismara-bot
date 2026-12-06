@@ -160,7 +160,16 @@ module.exports = async function startContractWatcher(client) {
 									...(isCoachContract
 										? [{ name: '🎫 Layanan Bus', value: getCoachFilterLabel(ev.coachMarketFilter), inline: true }]
 										: []),
-									{ name: '🗓️ Berakhir Pada', value: ev.endAt ? `<t:${Math.floor(new Date(ev.endAt).getTime() / 1000)}:F>` : 'Tidak ditentukan', inline: true }
+									{ name: '🗓️ Berakhir Pada', value: ev.endAt ? `<t:${Math.floor(new Date(ev.endAt).getTime() / 1000)}:F>` : 'Tidak ditentukan', inline: true },
+									...(ev.drivingScoreBonus?.enabled !== false
+										? [
+												{
+													name: '🏅 Bonus Driving Score',
+													value: `Grade A +${Math.round(Number(ev.drivingScoreBonus?.gradeABonus ?? 0.1) * 100)}% • Grade S +${Math.round(Number(ev.drivingScoreBonus?.gradeSBonus ?? 0.2) * 100)}%${ev.drivingScoreBonus?.requireRealMiles !== false ? ' (Wajib Real Miles)' : ''}`,
+													inline: false,
+												},
+											]
+										: [])
 								)
 								.setTimestamp();
 							

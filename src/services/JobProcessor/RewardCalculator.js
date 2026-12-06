@@ -10,7 +10,10 @@ const {
 	calcTotalPassengers,
 	matchesCoachContract,
 } = require('../../utils/coachHelper');
-const { evaluateNcEventForJob } = require('../../utils/ncEventHelper');
+const {
+	evaluateNcEventForJob,
+	isRealMilesStatsType,
+} = require('../../utils/ncEventHelper');
 
 /**
  * Calculates all rewards (NC) for the completed job.
@@ -70,37 +73,101 @@ async function calculateRewards(context, client, message) {
 		? calcTotalPassengers(mappedStops) || Number(driverJob?.totalPassengers || 0)
 		: 0;
 
+	const categoryFilter = isCoach
+		? { contractCategory: 'coach' }
+		: {
+				$or: [
+					{ contractCategory: 'truck' },
+					{ contractCategory: { $exists: false } },
+				],
+			};
+
+	const activeContractDoc = await Contract.findOne({
+		guildId,
+		gameId: String(gameId),
+		isActive: true,
+		...categoryFilter,
+	}).lean();
+
 	let qualifiesForSC = Boolean(activeSC && activeSC.jobId === String(jobId));
 
 	// Untuk Coach: jika belum ditandai di start (atau ada minPassengers), cek kontrak coach aktif di saat selesai
-	if (isCoach) {
-		const activeCoachContract = await Contract.findOne({
-			guildId,
-			gameId: String(gameId),
-			contractCategory: 'coach',
-			isActive: true,
-		}).lean();
-
-		if (activeCoachContract) {
-			if (!qualifiesForSC) {
-				const check = matchesCoachContract(job, mappedStops, activeCoachContract);
-				if (check.matched) {
-					qualifiesForSC = true;
-				}
+	if (isCoach && activeContractDoc) {
+		if (!qualifiesForSC) {
+			const check = matchesCoachContract(job, mappedStops, activeContractDoc);
+			if (check.matched) {
+				qualifiesForSC = true;
 			}
-			const minPax = Number(activeCoachContract.minPassengers || 0);
-			if (qualifiesForSC && minPax > 0 && totalPassengers < minPax) {
-				qualifiesForSC = false;
-				console.log(
-					`🚌 Coach job #${jobId} tidak memenuhi minPassengers (${totalPassengers}/${minPax}) untuk Special Contract.`,
-				);
-			}
+		}
+		const minPax = Number(activeContractDoc.minPassengers || 0);
+		if (qualifiesForSC && minPax > 0 && totalPassengers < minPax) {
+			qualifiesForSC = false;
+			console.log(
+				`🚌 Coach job #${jobId} tidak memenuhi minPassengers (${totalPassengers}/${minPax}) untuk Special Contract.`,
+			);
 		}
 	}
 
 	if (qualifiesForSC) {
 		context.isSpecialContract = true;
-		context.reward.special = Math.round(rewardJob * 2); // special job = 2x
+
+		// Evaluasi Extra Bonus Driving Score Grade A (+10%) & Grade S (+20%) pada Special Contract
+		const dsBonus = activeContractDoc?.drivingScoreBonus || {};
+		const bonusEnabled =
+			dsBonus.enabled !== undefined ? Boolean(dsBonus.enabled) : true;
+		const requireRealMiles =
+			dsBonus.requireRealMiles !== undefined
+				? Boolean(dsBonus.requireRealMiles)
+				: true;
+		const gradeABonus = Math.max(0, Number(dsBonus.gradeABonus ?? 0.1));
+		const gradeSBonus = Math.max(0, Number(dsBonus.gradeSBonus ?? 0.2));
+
+		const isRealMiles = isRealMilesStatsType(job.stats_type);
+		const isRankedActive = userData?.drivingScore?.status === 'active';
+		const driverGrade = isRankedActive
+			? String(userData?.drivingScore?.grade || '').toUpperCase()
+			: null;
+
+		let extraMultiplier = 0;
+		let appliedGrade = null;
+		let forfeitedByRaceMiles = false;
+		let forfeitedGrade = null;
+
+		const potentialBonus =
+			driverGrade === 'S'
+				? gradeSBonus
+				: driverGrade === 'A'
+					? gradeABonus
+					: 0;
+
+		if (bonusEnabled && potentialBonus > 0) {
+			if (requireRealMiles && !isRealMiles) {
+				forfeitedByRaceMiles = true;
+				forfeitedGrade = driverGrade;
+			} else {
+				extraMultiplier = potentialBonus;
+				appliedGrade = driverGrade;
+			}
+		}
+
+		const baseMultiplier = 2;
+		const totalMultiplier = Number((baseMultiplier + extraMultiplier).toFixed(4));
+		const baseSpecialAmount = Math.round(rewardJob * baseMultiplier);
+		const totalSpecialAmount = Math.round(rewardJob * totalMultiplier);
+		const gradeBonusAmount = Math.max(0, totalSpecialAmount - baseSpecialAmount);
+
+		context.reward.special = totalSpecialAmount;
+		context.specialContractMeta = {
+			contractName: activeContractDoc?.contractName || null,
+			baseMultiplier,
+			extraMultiplier,
+			totalMultiplier,
+			appliedGrade,
+			forfeitedByRaceMiles,
+			forfeitedGrade,
+			baseSpecialAmount,
+			gradeBonusAmount,
+		};
 
 		if (activeSC) {
 			activeSC.active = false;
@@ -134,8 +201,13 @@ async function calculateRewards(context, client, message) {
 			completedAt: new Date(),
 		});
 
+		const scGradeLog = appliedGrade
+			? ` (2x + ${Math.round(extraMultiplier * 100)}% Grade ${appliedGrade})`
+			: forfeitedByRaceMiles
+				? ` (2x • Extra Grade ${forfeitedGrade} hangus: Race Miles)`
+				: ' (2x)';
 		console.log(
-			`⭐ Special Contract ${isCoach ? 'Coaches' : 'Truck'} ${gameName} Detected → +${context.reward.special} NC`,
+			`⭐ Special Contract ${isCoach ? 'Coaches' : 'Truck'} ${gameName} Detected${scGradeLog} → +${context.reward.special} NC`,
 		);
 	}
 
