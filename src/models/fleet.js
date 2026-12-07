@@ -57,6 +57,26 @@ const fleetSchema = new mongoose.Schema(
 			transmission: { type: Number, default: 0 },
 			brakes: { type: Number, default: 0 },
 		},
+		lastLocation: {
+			cityName: { type: String, default: null },
+			cityInGameId: { type: String, default: null },
+			country: { type: String, default: null },
+			dlc: { type: String, default: null },
+			jobId: { type: String, default: null },
+			updatedAt: { type: Date, default: null },
+			source: {
+				type: String,
+				enum: [
+					'job_completed',
+					'storing_towing',
+					'backfill',
+					'garage_default',
+					'manual',
+					null,
+				],
+				default: null,
+			},
+		},
 	},
 	{ timestamps: true },
 );

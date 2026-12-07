@@ -157,11 +157,32 @@ async function calculateExpenses(context, client) {
 				const brakesWearAdd = (km / 105000) * 100;
 
 				// Atomic conditional update: mencegah lost update / menimpa status 'onservice' dari Website
+				const destCityName = job.destination_city_name
+					? String(job.destination_city_name).trim()
+					: null;
+				const destCityId = job.destination_city_id
+					? String(job.destination_city_id).trim().toLowerCase()
+					: null;
+				const locationUpdate = destCityName
+					? {
+							lastLocation: {
+								cityName: destCityName,
+								cityInGameId: destCityId,
+								country: null,
+								dlc: null,
+								jobId: String(jobId),
+								updatedAt: new Date(job.completed_at || Date.now()),
+								source: 'job_completed',
+							},
+						}
+					: {};
+
 				await Fleet.findOneAndUpdate(
 					{ _id: usedFleet._id, status: 'active' },
 					[
 						{
 							$set: {
+								...locationUpdate,
 								odometer: {
 									$add: [{ $ifNull: ['$odometer', 0] }, km],
 								},
