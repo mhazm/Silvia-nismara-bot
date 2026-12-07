@@ -133,14 +133,25 @@ const jobHistorySchema = new mongoose.Schema(
 		nc: {
 			base: Number,
 			special: Number,
+			specialDrivingScore: { type: Number, default: 0 },
 			hardcore: Number,
 			event: Number,
+			eventDrivingScore: { type: Number, default: 0 },
 			userBoost: Number,
 			booster: Number,
 			nismaraplus: Number,
 			truckersmp: Number,
 			haulmp: Number,
 			total: Number,
+		},
+
+		drivingScoreBonusMeta: {
+			specialGrade: { type: String, default: null },
+			specialPercent: { type: Number, default: 0 },
+			specialForfeitedGrade: { type: String, default: null },
+			eventGrade: { type: String, default: null },
+			eventPercent: { type: Number, default: 0 },
+			eventForfeitedGrade: { type: String, default: null },
 		},
 
 		ncCost: {

@@ -188,8 +188,10 @@ async function validateAndFetchJob(client, message) {
 		reward: {
 			base: 0,
 			special: 0,
+			specialDrivingScore: 0,
 			hardcore: 0,
 			event: 0,
+			eventDrivingScore: 0,
 			userBoost: 0,
 			booster: 0,
 			nismaraplus: 0,

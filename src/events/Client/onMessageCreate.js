@@ -98,18 +98,25 @@ module.exports = new Event({
 							inline: true,
 						});
 					if (reward.special > 0) {
-						let scLogVal = `+${reward.special} N¢`;
-						if (
-							context.specialContractMeta?.appliedGrade &&
-							context.specialContractMeta.extraMultiplier > 0
-						) {
-							scLogVal += ` (2x + ${Math.round(context.specialContractMeta.extraMultiplier * 100)}% Grade ${context.specialContractMeta.appliedGrade})`;
-						} else if (context.specialContractMeta?.forfeitedByRaceMiles) {
-							scLogVal += ` (2x • Grade ${context.specialContractMeta.forfeitedGrade} hangus: Race Miles)`;
+						let scLogVal = `+${reward.special} N¢ (2x)`;
+						if (context.specialContractMeta?.forfeitedByRaceMiles) {
+							scLogVal += ` • Bonus Grade ${context.specialContractMeta.forfeitedGrade} tidak aktif (Race Miles)`;
 						}
 						ncField.push({
 							name: '⭐ Special Contract NC Earned',
 							value: scLogVal,
+							inline: true,
+						});
+					}
+					if (reward.specialDrivingScore > 0) {
+						const scGrade = context.specialContractMeta?.appliedGrade || '';
+						const scExtraPct = Math.round(
+							(context.specialContractMeta?.extraMultiplier || 0) * 100,
+						);
+						const scTag = scGrade ? ` (Grade ${scGrade} +${scExtraPct}%)` : '';
+						ncField.push({
+							name: '🏅 Bonus Driving Score (Kontrak)',
+							value: `+${reward.specialDrivingScore} N¢${scTag}`,
 							inline: true,
 						});
 					}
@@ -120,15 +127,29 @@ module.exports = new Event({
 							inline: true,
 						});
 					if (reward.event > 0) {
-						let eventLogVal = `+${reward.event} N¢`;
-						if (eventBoostMeta?.appliedGrade && eventBoostMeta.extraMultiplier > 0) {
-							eventLogVal += ` (+${Math.round(eventBoostMeta.baseMultiplier * 100)}% Base + ${Math.round(eventBoostMeta.extraMultiplier * 100)}% Grade ${eventBoostMeta.appliedGrade})`;
-						} else if (eventBoostMeta?.forfeitedByRaceMiles) {
-							eventLogVal += ` (+${Math.round(eventBoostMeta.baseMultiplier * 100)}% Base • Grade ${eventBoostMeta.forfeitedGrade} hangus: Race Miles)`;
+						const basePct = eventBoostMeta
+							? Math.round(eventBoostMeta.baseMultiplier * 100)
+							: 0;
+						let eventLogVal =
+							basePct > 0 ? `+${reward.event} N¢ (+${basePct}%)` : `+${reward.event} N¢`;
+						if (eventBoostMeta?.forfeitedByRaceMiles) {
+							eventLogVal += ` • Bonus Grade ${eventBoostMeta.forfeitedGrade} tidak aktif (Race Miles)`;
 						}
 						ncField.push({
 							name: '🎉 Event NC Boost Earned',
 							value: eventLogVal,
+							inline: true,
+						});
+					}
+					if (reward.eventDrivingScore > 0) {
+						const evGrade = eventBoostMeta?.appliedGrade || '';
+						const evExtraPct = Math.round(
+							(eventBoostMeta?.extraMultiplier || 0) * 100,
+						);
+						const evTag = evGrade ? ` (Grade ${evGrade} +${evExtraPct}%)` : '';
+						ncField.push({
+							name: '🏅 Bonus Driving Score (Event)',
+							value: `+${reward.eventDrivingScore} N¢${evTag}`,
 							inline: true,
 						});
 					}
@@ -249,20 +270,24 @@ module.exports = new Event({
 					`• Base NC: \`+${reward.base.toLocaleString('id-ID')} N¢\``,
 				);
 			if (reward.special > 0) {
-				let scSuffix = '';
-				if (
-					context.specialContractMeta?.appliedGrade &&
-					context.specialContractMeta.extraMultiplier > 0
-				) {
-					const extraPct = Math.round(
-						context.specialContractMeta.extraMultiplier * 100,
-					);
-					scSuffix = ` (2x + ${extraPct}% Grade ${context.specialContractMeta.appliedGrade})`;
-				} else if (context.specialContractMeta?.forfeitedByRaceMiles) {
-					scSuffix = ` (Extra Grade ${context.specialContractMeta.forfeitedGrade} tidak aktif: Race Miles)`;
+				let scSuffix = ' (2x)';
+				if (context.specialContractMeta?.forfeitedByRaceMiles) {
+					scSuffix = ` (2x, Bonus Driving Score Grade ${context.specialContractMeta.forfeitedGrade} tidak aktif: Race Miles)`;
 				}
 				rewardLines.push(
 					`• Special Contract${scSuffix}: \`+${reward.special.toLocaleString('id-ID')} N¢\``,
+				);
+			}
+			if (reward.specialDrivingScore > 0) {
+				const scGrade = context.specialContractMeta?.appliedGrade || '';
+				const scExtraPct = Math.round(
+					(context.specialContractMeta?.extraMultiplier || 0) * 100,
+				);
+				const scGradeInfo = scGrade
+					? ` (Grade ${scGrade} +${scExtraPct}%)`
+					: '';
+				rewardLines.push(
+					`• Bonus Driving Score Kontrak${scGradeInfo}: \`+${reward.specialDrivingScore.toLocaleString('id-ID')} N¢\``,
 				);
 			}
 			if (reward.hardcore > 0)
@@ -270,16 +295,27 @@ module.exports = new Event({
 					`• Hardcore Bonus: \`+${reward.hardcore.toLocaleString('id-ID')} N¢\``,
 				);
 			if (reward.event > 0) {
-				let eventSuffix = '';
-				if (eventBoostMeta?.appliedGrade && eventBoostMeta.extraMultiplier > 0) {
-					const basePct = Math.round(eventBoostMeta.baseMultiplier * 100);
-					const extraPct = Math.round(eventBoostMeta.extraMultiplier * 100);
-					eventSuffix = ` (+${basePct}% + ${extraPct}% Grade ${eventBoostMeta.appliedGrade})`;
-				} else if (eventBoostMeta?.forfeitedByRaceMiles) {
-					eventSuffix = ` (Extra Grade ${eventBoostMeta.forfeitedGrade} tidak aktif: Race Miles)`;
+				const basePct = eventBoostMeta
+					? Math.round(eventBoostMeta.baseMultiplier * 100)
+					: 0;
+				let eventSuffix = basePct > 0 ? ` (+${basePct}%)` : '';
+				if (eventBoostMeta?.forfeitedByRaceMiles) {
+					eventSuffix = ` (+${basePct}%, Bonus Driving Score Grade ${eventBoostMeta.forfeitedGrade} tidak aktif: Race Miles)`;
 				}
 				rewardLines.push(
 					`• Event Boost${eventSuffix}: \`+${reward.event.toLocaleString('id-ID')} N¢\``,
+				);
+			}
+			if (reward.eventDrivingScore > 0) {
+				const evGrade = eventBoostMeta?.appliedGrade || '';
+				const evExtraPct = Math.round(
+					(eventBoostMeta?.extraMultiplier || 0) * 100,
+				);
+				const evGradeInfo = evGrade
+					? ` (Grade ${evGrade} +${evExtraPct}%)`
+					: '';
+				rewardLines.push(
+					`• Bonus Driving Score Event${evGradeInfo}: \`+${reward.eventDrivingScore.toLocaleString('id-ID')} N¢\``,
 				);
 			}
 			if (reward.userBoost > 0) {
@@ -468,6 +504,10 @@ module.exports = new Event({
 				companyLogoUrl,
 				penalty,
 				context.rentShareRate || 0,
+				{
+					specialContractMeta: context.specialContractMeta || null,
+					eventBoostMeta: eventBoostMeta || null,
+				},
 			);
 			const pdfAttachment = new AttachmentBuilder(pdfBuffer, {
 				name: `Manifest-Job-${jobId}-${job.driver.name}.pdf`,

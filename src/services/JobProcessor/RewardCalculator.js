@@ -156,7 +156,8 @@ async function calculateRewards(context, client, message) {
 		const totalSpecialAmount = Math.round(rewardJob * totalMultiplier);
 		const gradeBonusAmount = Math.max(0, totalSpecialAmount - baseSpecialAmount);
 
-		context.reward.special = totalSpecialAmount;
+		context.reward.special = baseSpecialAmount;
+		context.reward.specialDrivingScore = gradeBonusAmount;
 		context.specialContractMeta = {
 			contractName: activeContractDoc?.contractName || null,
 			baseMultiplier,
@@ -192,7 +193,7 @@ async function calculateRewards(context, client, message) {
 				? job.source_city_name || ''
 				: job.source_company_name || '',
 			distanceKm: km,
-			ncEarned: context.reward.special,
+			ncEarned: totalSpecialAmount,
 			revenue: job.revenue ?? 0,
 			cargoName: isCoach ? job.market || 'Coach Job' : job.cargo_name,
 			cargoMass: isCoach ? 0 : (job.cargo_mass_t ?? 0),
@@ -202,12 +203,12 @@ async function calculateRewards(context, client, message) {
 		});
 
 		const scGradeLog = appliedGrade
-			? ` (2x + ${Math.round(extraMultiplier * 100)}% Grade ${appliedGrade})`
+			? ` (Base 2x: +${baseSpecialAmount} NC | Driving Score Grade ${appliedGrade} +${Math.round(extraMultiplier * 100)}%: +${gradeBonusAmount} NC)`
 			: forfeitedByRaceMiles
-				? ` (2x • Extra Grade ${forfeitedGrade} hangus: Race Miles)`
-				: ' (2x)';
+				? ` (2x: +${baseSpecialAmount} NC • Extra Grade ${forfeitedGrade} hangus: Race Miles)`
+				: ` (2x: +${baseSpecialAmount} NC)`;
 		console.log(
-			`⭐ Special Contract ${isCoach ? 'Coaches' : 'Truck'} ${gameName} Detected${scGradeLog} → +${context.reward.special} NC`,
+			`⭐ Special Contract ${isCoach ? 'Coaches' : 'Truck'} ${gameName} Detected${scGradeLog}`,
 		);
 	}
 
@@ -283,7 +284,8 @@ async function calculateRewards(context, client, message) {
 			const totalEventAmount = Math.round(rewardJob * totalMultiplier);
 			const gradeBonusAmount = Math.max(0, totalEventAmount - baseEventAmount);
 
-			context.reward.event = totalEventAmount;
+			context.reward.event = baseEventAmount;
+			context.reward.eventDrivingScore = gradeBonusAmount;
 			context.eventBoostMeta = {
 				eventId: matchedEvent._id,
 				eventName: matchedEvent.nameEvent,
@@ -345,12 +347,12 @@ async function calculateRewards(context, client, message) {
 			}
 
 			const gradeLog = appliedGrade
-				? ` (+${Math.round(extraMultiplier * 100)}% Grade ${appliedGrade})`
+				? ` | Driving Score Grade ${appliedGrade} (+${Math.round(extraMultiplier * 100)}%): +${gradeBonusAmount} NC`
 				: forfeitedByRaceMiles
 					? ` (Extra Grade ${forfeitedGrade} hangus: bukan Real Miles)`
 					: '';
 			console.log(
-				`🎉 Event NC Boost "${matchedEvent.nameEvent}" aktif → Base +${Math.round(baseMultiplier * 100)}%${gradeLog} = +${totalEventAmount} NC`,
+				`🎉 Event NC Boost "${matchedEvent.nameEvent}" aktif → Base +${Math.round(baseMultiplier * 100)}%: +${baseEventAmount} NC${gradeLog}`,
 			);
 		} else {
 			console.log(
@@ -479,8 +481,10 @@ async function calculateRewards(context, client, message) {
 	const subTotal = Math.round(
 		context.reward.base +
 			context.reward.special +
+			(context.reward.specialDrivingScore || 0) +
 			context.reward.hardcore +
 			context.reward.event +
+			(context.reward.eventDrivingScore || 0) +
 			(context.reward.userBoost || 0) +
 			context.reward.truckersmp +
 			(context.reward.haulmp || 0),
@@ -539,8 +543,10 @@ async function calculateRewards(context, client, message) {
 	console.log('--------------------------------------');
 	console.log(`Base     : ${context.reward.base}`);
 	console.log(`Special  : ${context.reward.special}`);
+	console.log(`Special Driving Score : ${context.reward.specialDrivingScore || 0}`);
 	console.log(`Hardcore : ${context.reward.hardcore}`);
 	console.log(`Event    : ${context.reward.event}`);
+	console.log(`Event Driving Score   : ${context.reward.eventDrivingScore || 0}`);
 	console.log(`User Boost : ${context.reward.userBoost}`);
 	console.log(`TruckersMP  : ${context.reward.truckersmp}`);
 	console.log(`HaulMP      : ${context.reward.haulmp}`);

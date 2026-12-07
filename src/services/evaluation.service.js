@@ -23,7 +23,7 @@ async function evaluateDriver({
 	let canceled = 0;
 	let totalNC = 0;
 
-	const ncBreakdown = { base: 0, special: 0, hardcore: 0, event: 0 };
+	const ncBreakdown = { base: 0, special: 0, hardcore: 0, event: 0, drivingScore: 0 };
 
 	for (const job of jobs) {
 		if (job.jobStatus === 'COMPLETED') {
@@ -33,6 +33,8 @@ async function evaluateDriver({
 			ncBreakdown.special += job.nc.special || 0;
 			ncBreakdown.hardcore += job.nc.hardcore || 0;
 			ncBreakdown.event += job.nc.event || 0;
+			ncBreakdown.drivingScore +=
+				(job.nc.specialDrivingScore || 0) + (job.nc.eventDrivingScore || 0);
 		}
 		if (job.jobStatus === 'CANCELED') {
 			canceled++;

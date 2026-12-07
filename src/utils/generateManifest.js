@@ -14,6 +14,7 @@ async function buildJobInvoice(
 	companyLogoUrl,
 	penaltyDetails, // Data pinalti dari main file
 	rentShareRate = 0,
+	drivingScoreMeta = null,
 ) {
 	return new Promise(async (resolve, reject) => {
 		const doc = new PDFDocument({ size: 'A4', margin: 0 });
@@ -445,8 +446,10 @@ async function buildJobInvoice(
 		let earningItems = 0;
 		if (reward.base > 0) earningItems++;
 		if (reward.special > 0) earningItems++;
+		if (reward.specialDrivingScore > 0) earningItems++;
 		if (reward.hardcore > 0) earningItems++;
 		if (reward.event > 0) earningItems++;
+		if (reward.eventDrivingScore > 0) earningItems++;
 		if (reward.userBoost > 0) earningItems++;
 		if (reward.truckersmp > 0) earningItems++;
 		if (reward.haulmp > 0) earningItems++;
@@ -492,8 +495,20 @@ async function buildJobInvoice(
 		}
 
 		if (reward.special > 0) {
-			doc.text(`Special Contract`, 55, incY);
+			doc.text(`Special Contract (2x)`, 55, incY);
 			doc.text(`${reward.special} N¢`, 225, incY, {
+				width: 55,
+				align: 'right',
+			});
+			incY += 15;
+		}
+		if (reward.specialDrivingScore > 0) {
+			const scMeta = drivingScoreMeta?.specialContractMeta;
+			const scTag = scMeta?.appliedGrade
+				? ` (Grade ${scMeta.appliedGrade} +${Math.round((scMeta.extraMultiplier || 0) * 100)}%)`
+				: '';
+			doc.text(`Driving Score Kontrak${scTag}`, 55, incY);
+			doc.text(`${reward.specialDrivingScore} N¢`, 225, incY, {
 				width: 55,
 				align: 'right',
 			});
@@ -508,8 +523,23 @@ async function buildJobInvoice(
 			incY += 15;
 		}
 		if (reward.event > 0) {
-			doc.text(`Event Boost`, 55, incY);
+			const evMeta = drivingScoreMeta?.eventBoostMeta;
+			const basePct = evMeta ? Math.round((evMeta.baseMultiplier || 0) * 100) : 0;
+			const evTag = basePct > 0 ? ` (+${basePct}%)` : '';
+			doc.text(`Event Boost${evTag}`, 55, incY);
 			doc.text(`${reward.event} N¢`, 225, incY, {
+				width: 55,
+				align: 'right',
+			});
+			incY += 15;
+		}
+		if (reward.eventDrivingScore > 0) {
+			const evMeta = drivingScoreMeta?.eventBoostMeta;
+			const evTag = evMeta?.appliedGrade
+				? ` (Grade ${evMeta.appliedGrade} +${Math.round((evMeta.extraMultiplier || 0) * 100)}%)`
+				: '';
+			doc.text(`Driving Score Event${evTag}`, 55, incY);
+			doc.text(`${reward.eventDrivingScore} N¢`, 225, incY, {
 				width: 55,
 				align: 'right',
 			});

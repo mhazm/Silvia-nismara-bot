@@ -58,16 +58,10 @@ async function updateDatabase(context, client) {
 	if (reward.base > 0 || reward.special > 0) {
 		let primaryReason = `Standard Job #${jobId}`;
 		if (isSpecialContract) {
-			if (
-				specialContractMeta?.appliedGrade &&
-				specialContractMeta.extraMultiplier > 0
-			) {
-				const extraPct = Math.round(specialContractMeta.extraMultiplier * 100);
-				primaryReason = `Special Contract (2x + ${extraPct}% Grade ${specialContractMeta.appliedGrade}) - Job #${jobId}`;
-			} else if (specialContractMeta?.forfeitedByRaceMiles) {
-				primaryReason = `Special Contract (2x, Extra Grade ${specialContractMeta.forfeitedGrade} hangus: Race Miles) - Job #${jobId}`;
+			if (specialContractMeta?.forfeitedByRaceMiles) {
+				primaryReason = `Special Contract (2x, Bonus Driving Score Grade ${specialContractMeta.forfeitedGrade} tidak aktif: Race Miles) - Job #${jobId}`;
 			} else {
-				primaryReason = `Special Contract Job #${jobId}`;
+				primaryReason = `Special Contract (2x) - Job #${jobId}`;
 			}
 		}
 		historyRecords.push({
@@ -77,6 +71,21 @@ async function updateDatabase(context, client) {
 			managerId: client.user.id,
 			type: 'earn',
 			reason: primaryReason,
+		});
+	}
+	if (reward.specialDrivingScore > 0) {
+		const scGrade = specialContractMeta?.appliedGrade || '';
+		const scExtraPct = Math.round(
+			(specialContractMeta?.extraMultiplier || 0) * 100,
+		);
+		const scGradeLabel = scGrade ? `Grade ${scGrade} (+${scExtraPct}%) ` : '';
+		historyRecords.push({
+			guildId,
+			userId: discordId,
+			amount: reward.specialDrivingScore,
+			managerId: client.user.id,
+			type: 'earn',
+			reason: `Bonus Driving Score ${scGradeLabel}Special Contract - Job #${jobId}`,
 		});
 	}
 	if (reward.hardcore > 0) {
@@ -93,11 +102,8 @@ async function updateDatabase(context, client) {
 		let eventReason = `NC Boost Event bonus - Job #${jobId}`;
 		if (eventBoostMeta) {
 			const basePct = Math.round(eventBoostMeta.baseMultiplier * 100);
-			if (eventBoostMeta.appliedGrade && eventBoostMeta.extraMultiplier > 0) {
-				const extraPct = Math.round(eventBoostMeta.extraMultiplier * 100);
-				eventReason = `NC Boost Event (+${basePct}% Base + ${extraPct}% Grade ${eventBoostMeta.appliedGrade}) - Job #${jobId}`;
-			} else if (eventBoostMeta.forfeitedByRaceMiles) {
-				eventReason = `NC Boost Event (+${basePct}% Base, Extra Grade ${eventBoostMeta.forfeitedGrade} hangus: Race Miles) - Job #${jobId}`;
+			if (eventBoostMeta.forfeitedByRaceMiles) {
+				eventReason = `NC Boost Event (+${basePct}%, Bonus Driving Score Grade ${eventBoostMeta.forfeitedGrade} tidak aktif: Race Miles) - Job #${jobId}`;
 			} else {
 				eventReason = `NC Boost Event (+${basePct}%) - Job #${jobId}`;
 			}
@@ -109,6 +115,21 @@ async function updateDatabase(context, client) {
 			managerId: client.user.id,
 			type: 'earn',
 			reason: eventReason,
+		});
+	}
+	if (reward.eventDrivingScore > 0) {
+		const evGrade = eventBoostMeta?.appliedGrade || '';
+		const evExtraPct = Math.round(
+			(eventBoostMeta?.extraMultiplier || 0) * 100,
+		);
+		const evGradeLabel = evGrade ? `Grade ${evGrade} (+${evExtraPct}%) ` : '';
+		historyRecords.push({
+			guildId,
+			userId: discordId,
+			amount: reward.eventDrivingScore,
+			managerId: client.user.id,
+			type: 'earn',
+			reason: `Bonus Driving Score ${evGradeLabel}NC Boost Event - Job #${jobId}`,
 		});
 	}
 	if (reward.userBoost > 0) {
@@ -269,6 +290,22 @@ async function updateDatabase(context, client) {
 				rentShareRate: rentShareRate || 0,
 				marketFuelPricePerL: marketFuelPricePerL,
 				nc: reward,
+				drivingScoreBonusMeta: {
+					specialGrade: specialContractMeta?.appliedGrade || null,
+					specialPercent: specialContractMeta?.extraMultiplier
+						? Math.round(specialContractMeta.extraMultiplier * 100)
+						: 0,
+					specialForfeitedGrade: specialContractMeta?.forfeitedByRaceMiles
+						? specialContractMeta.forfeitedGrade || null
+						: null,
+					eventGrade: eventBoostMeta?.appliedGrade || null,
+					eventPercent: eventBoostMeta?.extraMultiplier
+						? Math.round(eventBoostMeta.extraMultiplier * 100)
+						: 0,
+					eventForfeitedGrade: eventBoostMeta?.forfeitedByRaceMiles
+						? eventBoostMeta.forfeitedGrade || null
+						: null,
+				},
 				ncCost: cost,
 				tax: {
 					rate: reward.taxRate || 0,
@@ -303,8 +340,11 @@ async function updateDatabase(context, client) {
 	}
 
 	// 4. CONTRACT COMPLETION (Special Contract — Truck & Coaches terpisah per contractCategory)
+	// Gunakan murni NC Special Contract (Base 2x + Bonus Driving Score Kontrak) agar ranking adil
+	// tanpa dipengaruhi bonus Nismara+, Server Booster, Hardcore, Event Boost, atau Personal Boost.
 	if (isSpecialContract === true) {
-		const nc = Number(reward.total) || 0;
+		const nc =
+			Number(reward.special || 0) + Number(reward.specialDrivingScore || 0);
 		const distance = job.driven_distance_km ?? 0;
 		const mass = isCoach ? 0 : (job.cargo_mass_t ?? 0);
 		const pax = isCoach ? totalPassengers : 0;
