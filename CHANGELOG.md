@@ -6,6 +6,17 @@ Format berkas ini mengacu pada [Keep a Changelog](https://keepachangelog.com/id/
 
 ---
 
+## [1.6.1] - 2026-12-07
+
+### Changed
+- **Transparansi Bonus Driving Score Special Contract & NC Boost (`RewardCalculator.js`, `DatabaseUpdater.js`, `jobHistory.js`, `onMessageCreate.js`, `generateManifest.js`, `evaluation.service.js`, `JobValidator.js`):**
+  - Memisahkan perhitungan `nc.specialDrivingScore` dan `nc.eventDrivingScore` dari nilai dasar Special Contract dan Event Boost beserta metadata `drivingScoreBonusMeta`.
+  - Mencatat riwayat pemasukan terpisah pada `currencyhistories` serta menampilkan baris rincian bonus Driving Score tersendiri di Embed Discord dan PDF Manifest.
+- **Peringkat Kontributor Special Contract yang Adil (`DatabaseUpdater.js`):**
+  - Mengubah akumulasi `Contract.contributors[].totalNC` dan `Contract.totalNCEarned` agar hanya menghitung NC murni dari Special Contract (`reward.special + reward.specialDrivingScore`), tanpa menyertakan bonus personal seperti Nismara+, Server Booster, Hardcore, Event Boost, maupun Personal Boost.
+
+---
+
 ## [1.6.0] - 2026-12-07
 
 ### Added
