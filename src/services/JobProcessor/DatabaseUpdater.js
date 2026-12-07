@@ -475,6 +475,37 @@ async function updateDatabase(context, client) {
 		console.error('❌ Gagal menambahkan Season Pass XP:', err.message);
 	}
 
+	// 7. STORING UNIT DM REMINDER (Non-blocking): jika jobId terdaftar pada order Storing in_transit
+	try {
+		const mongoose = require('mongoose');
+		const storingOrder = await mongoose.connection.db
+			.collection('fleetmaintenanceorders')
+			.findOne({
+				'storing.truckyJobId': String(jobId),
+				status: 'storing_in_transit',
+			});
+
+		if (storingOrder && storingOrder.storing?.claimedByDiscordId && client?.users) {
+			const crewDiscordId = String(storingOrder.storing.claimedByDiscordId);
+			const spk = storingOrder.storing.spkNumber || String(storingOrder._id);
+			const webUrl =
+				process.env.WEB_URL || 'https://transport.nismara.web.id';
+			const dest = storingOrder.storing.dispatchToCity || job.destination_city_name || '-';
+			const crewUser = await client.users.fetch(crewDiscordId).catch(() => null);
+			if (crewUser) {
+				await crewUser
+					.send(
+						`Pengiriman Storing **${spk}** (Job \`#${jobId}\` tujuan **${dest}**) telah selesai di Trucky!\n` +
+							`Silakan buka Portal Divisi Storing Unit untuk menekan tombol **Konfirmasi Sudah Sampai**, mencairkan upah Anda, dan memulai pengerjaan servis armada:\n` +
+							`${webUrl}/dashboard/storing`,
+					)
+					.catch(() => null);
+			}
+		}
+	} catch (storingErr) {
+		console.error('❌ Gagal mengirim DM pengingat Storing:', storingErr.message);
+	}
+
 	return context;
 }
 
