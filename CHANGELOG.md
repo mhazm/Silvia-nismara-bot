@@ -6,6 +6,15 @@ Format berkas ini mengacu pada [Keep a Changelog](https://keepachangelog.com/id/
 
 ---
 
+## [1.7.1] - 2026-12-08
+
+### Fixed
+- **Prioritas Pencatatan Nismara Companion atas Webhook Trucky (`jobHistory.js`, `onDetectStartJob.js`, `onJobCanceled.js`, `JobValidator.js`):**
+  - Menambahkan field `tracker` serta kategori `'car'` pada skema `JobHistory` agar kompatibel dengan perjalanan Road Trip / Van dan identifikasi sumber tracker.
+  - Menahan webhook mulai, selesai, dan batal dari Trucky apabila perjalanan driver sedang aktif ditangani oleh **Nismara Companion** (`tracker === 'Nismara'`), mencegah konflik `[JOB RECONNECT MERGED]`, pencatatan ganda, maupun penalti batal palsu saat driver memakai Nismara Companion dan Trucky secara bersamaan.
+
+---
+
 ## [1.6.1] - 2026-12-07
 
 ### Changed

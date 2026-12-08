@@ -116,6 +116,13 @@ async function validateAndFetchJob(client, message) {
 		return null;
 	}
 
+	if (driverJob.tracker === 'Nismara') {
+		console.log(
+			`[JOB COMPLETED IGNORED] Job ${jobId} sedang ditangani oleh Nismara Companion`,
+		);
+		return null;
+	}
+
 	if (driverJob.jobStatus !== 'ONGOING') {
 		console.log(
 			`[JOB COMPLETED IGNORED] Job ${jobId} status is ${driverJob.jobStatus}`,

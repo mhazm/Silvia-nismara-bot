@@ -93,6 +93,7 @@ module.exports = new Event({
 				guildId,
 				driverId: discordId,
 				jobStatus: 'ONGOING',
+				tracker: { $ne: 'Nismara' },
 				cancelPenaltyApplied: { $ne: true },
 				$or: [{ jobId }, { previousJobIds: jobId }],
 			});

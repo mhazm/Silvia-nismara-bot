@@ -162,9 +162,18 @@ module.exports = new Event({
 			const existingJob = await JobHistory.findOne({
 				guildId,
 				driverId: discordId,
-				gameId: gameId,
+				gameId: String(gameId),
 				jobStatus: 'ONGOING',
 			});
+
+			// Jika driver sedang aktif menggunakan Nismara Companion, tahan (skip) webhook Trucky
+			// agar tidak men-cancel job Nismara, tidak menulis duplikat ke DB, dan tidak kirim DM ganda.
+			if (existingJob && existingJob.tracker === 'Nismara') {
+				console.log(
+					`[TRUCKY HELD] Driver ${truckyName} sedang aktif memakai Nismara Companion (Job #${existingJob.jobId}). Melewati Trucky Job #${jobId}.`,
+				);
+				return;
+			}
 
 			if (existingJob && existingJob.jobId !== jobId) {
 				// Auto-deteksi duplikat job akibat bug reconnect Trucky (tanpa batas 24 jam agar rute multi-hari tetap aman)

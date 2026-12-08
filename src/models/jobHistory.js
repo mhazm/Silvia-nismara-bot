@@ -7,6 +7,7 @@ const jobHistorySchema = new mongoose.Schema(
 		driverId: { type: String, required: true },
 		truckyId: { type: String, required: true },
 		gameId: { type: String },
+		tracker: { type: String, default: null },
 
 		// 🔐 Distributed Lock
 		status: {
@@ -32,7 +33,7 @@ const jobHistorySchema = new mongoose.Schema(
 		marketType: String, // cargo market / freight market / Bus Company Job / Bus Tourist Job
 		jobCategory: {
 			type: String,
-			enum: ['truck', 'coach'],
+			enum: ['truck', 'coach', 'car'],
 			default: 'truck',
 			index: true,
 		},
