@@ -127,6 +127,27 @@ module.exports = new ApplicationCommand({
 				await lastHistory.save();
 			}
 
+			const buildCouponSlug = async (name, fallbackCode, excludeId = null) => {
+				const base =
+					String(name || fallbackCode || 'kupon')
+						.toLowerCase()
+						.normalize('NFKD')
+						.replace(/[\u0300-\u036f]/g, '')
+						.replace(/[^a-z0-9]+/g, '-')
+						.replace(/^-+|-+$/g, '')
+						.replace(/--+/g, '-') || `kupon-${Date.now()}`;
+				let candidate = base;
+				let counter = 2;
+				while (true) {
+					const q = { slug: candidate };
+					if (excludeId) q._id = { $ne: excludeId };
+					const taken = await Coupon.findOne(q).select('_id').lean();
+					if (!taken) return candidate;
+					candidate = `${base}-${counter}`;
+					counter += 1;
+				}
+			};
+
 			// 🔹 Simpan / update kontrak aktif per guild
 			const existing = await Coupon.findOne({
 				guildId: guildId,
@@ -134,6 +155,9 @@ module.exports = new ApplicationCommand({
 			});
 			if (existing) {
 				existing.nameCoupon = codeName;
+				if (!existing.slug) {
+					existing.slug = await buildCouponSlug(codeName, codeCoupon, existing._id);
+				}
 				existing.codeCoupon = codeCoupon;
 				existing.minAmount = minAmount;
 				existing.maxAmount = maxAmount;
@@ -147,10 +171,12 @@ module.exports = new ApplicationCommand({
 				existing.isScheduled = isScheduled;
 				await existing.save();
 			} else {
+				const slug = await buildCouponSlug(codeName, codeCoupon);
 				await Coupon.create({
 					guildId: guildId,
 					codeCoupon: codeCoupon,
 					nameCoupon: codeName,
+					slug: slug,
 					minAmount: minAmount,
 					maxAmount: maxAmount,
 					imageUrl: companyImage,

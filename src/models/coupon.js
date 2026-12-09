@@ -14,6 +14,7 @@ const couponSchema = new mongoose.Schema(
 	{
 		guildId: { type: String, required: true },
 		nameCoupon: { type: String, required: true },
+		slug: { type: String, unique: true, sparse: true, index: true },
 		codeCoupon: { type: String, required: true },
 		type: { type: String, enum: ['NC', 'PENALTY_TICKET'], default: 'NC' },
 		minAmount: { type: Number, default: 0 }, // minimum amount
